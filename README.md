@@ -1,73 +1,76 @@
 # Legend Track
 
-Русский | [English](README.en.md)
+English | [Русский](README.ru.md)
 
-Отслеживайте уровень персонажа и сессии кампании прямо в заметках Obsidian. Настраивайте уровни и пороги сессий, повышайте персонажа вручную и сохраняйте прогресс вместе с заметкой.
+Keep track of character levels and campaign sessions in your Obsidian notes. Customize levels and session milestones, level up manually, and keep progress with the note.
 
-Интерфейс доступен на русском и английском языках. По умолчанию выбран русский.
+The interface is available in Russian and English. Russian is selected by default.
 
-## Возможности
+## Features
 
-- Отдельные счётчики сессий текущего уровня и всей кампании.
-- Собственные названия уровней, пороги сессий и порядок строк.
-- Ручное повышение уровня при достижении порога.
-- Стандартный расчёт порогов или собственные значения.
-- Несколько независимых трекеров в одной заметке.
-- Работа в Live Preview и режиме чтения на компьютере и телефоне.
-- Поддержка [Easy Columns](https://github.com/LazyTimee/obsidian-easy-columns).
-- Отмена и повтор изменений через историю редактора Obsidian.
+- Separate counters for sessions at the current level and across the campaign.
+- Custom level names, session milestones, and row order.
+- Manual level advancement when a milestone is reached.
+- Standard milestone calculation or your own values.
+- Multiple independent trackers in one note.
+- Interactive widgets in Live Preview and Reading view on desktop and mobile.
+- Support for [Easy Columns](https://github.com/LazyTimee/obsidian-easy-columns).
+- Undo and redo through Obsidian's editor history.
 
-## Установка
+## Installation
 
-1. Скачайте `main.js`, `manifest.json` и `styles.css` из [последнего релиза](https://github.com/LazyTimee/obsidian-legend-track/releases/latest).
-2. Создайте папку `.obsidian/plugins/legend-track/` в своём хранилище и поместите в неё эти три файла.
-3. Откройте **Настройки → Сторонние плагины**, разрешите сторонние плагины и включите **Legend Track**. Если плагин не появился в списке, перезапустите Obsidian.
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/LazyTimee/obsidian-legend-track/releases/latest).
+2. Create `.obsidian/plugins/legend-track/` in your vault and place these three files in it.
+3. Open **Settings → Community plugins**, allow community plugins, and enable **Legend Track**. Restart Obsidian if the plugin does not appear in the list.
 
-Для обновления замените эти три файла файлами нового релиза и перезагрузите плагин. Существующий `data.json` сохраняйте.
+To update, replace these three files with those from the new release and reload the plugin. Keep your existing `data.json`.
 
-## Быстрый старт
+## Quick start
 
-1. Откройте заметку в режиме редактирования.
-2. Поставьте курсор в место для трекера.
-3. Вызовите **Legend Track: Добавить трекер** из палитры команд.
-4. Нажмите **⚙**, настройте уровни и нажмите **Сохранить**.
+1. Open a note in editing mode.
+2. Place the cursor where you want the tracker.
+3. Run **Legend Track: Add tracker** from the command palette. With the default Russian interface, the command is **Legend Track: Добавить трекер**.
+4. Click **⚙**, configure your levels, and click **Save**.
 
-Новый трекер содержит десять уровней «1»…«10». Выбран первый уровень, оба счётчика равны нулю, режим **Стандартно** включён.
+A new tracker starts with ten levels named “1” through “10”. The first level is selected, both counters are zero, and **Standard** mode is enabled.
 
-### Работа с трекером
+### Working with the tracker
 
-- **− / +** у уровня выбирают предыдущую или следующую строку, сохраняя сессии.
-- **− / +** у сессий меняют текущий и общий счётчики на единицу.
-- **↑** появляется при достижении порога. Нажмите её, чтобы повысить уровень и обнулить только сессии текущего уровня. Автоматического повышения нет.
-- В **⚙** переименовывайте уровни, меняйте пороги, добавляйте и удаляйте строки. Перемещайте строки за захват мышью или касанием; при фокусе на захвате работают стрелки вверх и вниз.
-- **Стандартно** пересчитывает пороги по порядку и количеству уровней. Ручная правка порога выключает этот режим; повторное включение заменяет ручные значения.
-- **Всего сессий** под таблицей позволяет изменить общий счётчик. Он не может быть меньше сессий текущего уровня.
-- Круговая стрелка справа от плюса общего счётчика обнуляет оба счётчика и выбирает первый уровень, сохраняя таблицу и режим **Стандартно**.
+- Use **− / +** beside the level to select the previous or next row without resetting sessions.
+- Use **− / +** beside sessions to adjust both the current and total counters by one.
+- **↑** appears when the milestone is reached. Click it to advance a level and reset only the current-level sessions. Level advancement is never automatic.
+- Open **⚙** to rename levels, change milestones, and add or delete rows. Reorder rows by dragging the handle with a mouse or touch; use the up and down arrow keys when the handle is focused.
+- **Standard** recalculates milestones using the level order and number of rows. Editing a milestone manually turns it off; enabling it again replaces manual values.
+- **Total sessions** below the table lets you edit the campaign total. It cannot be lower than the current-level sessions.
+- The circular arrow to the right of the total counter's plus button resets both counters and selects the first level, keeping the table and **Standard** mode.
 
-Изменения в окне уровней применяются по **Сохранить**. **Отмена** или закрытие окна отбрасывают их.
+Changes in the level settings window apply when you click **Save**. **Cancel** or closing the window discards them.
 
-## Настройки
+## Settings
 
-Откройте **Настройки → Legend Track** и выберите **Русский** или **English** кнопками в пункте **Язык интерфейса**. Выбор применяется сразу и сохраняется для этого хранилища. Названия ваших уровней остаются такими, как вы их ввели.
+Open **Settings → Legend Track** and choose **Русский** or **English** using the buttons under **Interface language** (initially **Язык интерфейса**). The selection applies immediately and is saved for this vault. Your custom level names remain as you entered them.
 
-## Хранение данных
+## Data storage
 
-Уровни, текущие и общие сессии каждого трекера сохраняются в JSON внутри блока `legend-track` в самой заметке. При копировании заметки её прогресс переносится вместе с ней. Для отображения виджета в другом хранилище нужен Legend Track.
+Each tracker's levels, current sessions, and total sessions are stored as JSON inside a `legend-track` fenced block in the note. Copying the note copies its progress. Legend Track is required to display the widget in another vault.
 
-В Source mode и при выключенном плагине доступна исходная разметка. Настройка языка хранится отдельно в `data.json` плагина.
+Source mode and disabling the plugin leave the original markup accessible. The language preference is stored separately in the plugin's `data.json`.
 
-## Сборка из исходников
+## Build from source
 
-Нужен Node.js 24 или новее. Дополнительные пакеты устанавливать не требуется.
+Node.js 24 or later is required. No additional packages need to be installed.
 
 ```sh
 npm run build
 ```
 
-Либо выполните `node scripts/build.cjs`. Установочные файлы находятся в корне проекта: `main.js`, `manifest.json`, `styles.css`.
+Alternatively, run `node scripts/build.cjs`. The installation files are in the project root: `main.js`, `manifest.json`, and `styles.css`.
 
-## Лицензия
+
+Release builds use GitHub Actions to generate provenance attestations for all three installation files. To verify a downloaded file, run `gh attestation verify main.js --repo LazyTimee/obsidian-legend-track` (replace the filename to verify the other files).
+
+## License
 
 Copyright (c) 2026 Merfy.
 
-GNU General Public License version 3 only (GPL-3.0-only). См. [LICENSE](LICENSE).
+Licensed under the GNU General Public License version 3 only (GPL-3.0-only). See [LICENSE](LICENSE).

@@ -1,0 +1,85 @@
+name: Build and attest release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Check release version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const version = require('./manifest.json').version;
+          if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
+          if (process.env.RELEASE_TAG && process.env.RELEASE_TAG !== version) {
+            throw new Error('Release tag must match manifest.json');
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=${version}\n`);
+          NODE
+      - name: Build installation files
+        run: |
+          node scripts/build.cjs
+          node --check main.js
+          git diff --exit-code -- main.js
+      - name: Attest installation files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+      - name: Upload verified installation files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" \
+              --title "Legend Track $RELEASE_TAG" --notes "Release notes pending."
+          fi
+          if [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true ]; then
+            release_commit=$(gh release view "$RELEASE_TAG" --json targetCommitish --jq .targetCommitish)
+          else
+            release_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          fi
+          test "$release_commit" = "$GITHUB_SHA"
+          download_dir=$(mktemp -d)
+          trap 'rm -rf -- "$download_dir"' EXIT
+          assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+          for file in main.js manifest.json styles.css; do
+            if printf '%s\n' "$assets" | grep -Fxq "$file"; then
+              gh release download "$RELEASE_TAG" --pattern "$file" --dir "$download_dir"
+              cmp "$file" "$download_dir/$file"
+            else
+              gh release upload "$RELEASE_TAG" "$file"
+            fi
+          done
