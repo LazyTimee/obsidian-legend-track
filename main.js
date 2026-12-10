@@ -340,6 +340,8 @@ module.exports = { jsonTree, parse, updateBody, linesOf, blocks, normalized, map
 
 const english = {
   'Язык': 'Language',
+  'Язык интерфейса': 'Interface language',
+  'Язык надписей и уведомлений Legend Track.': 'Language of Legend Track labels and notifications.',
   'Добавить трекер': 'Add tracker',
   'Уровень': 'Level',
   'Сессии': 'Sessions',
@@ -780,14 +782,37 @@ class LegendTrackSettingsTab extends PluginSettingTab {
 
   display() {
     this.containerEl.replaceChildren();
-    new Setting(this.containerEl).setName(this.plugin.t('Язык')).addDropdown(dropdown => {
-      dropdown.addOption('ru', 'Русский').addOption('en', 'English')
-        .setValue(this.plugin.settings.language).onChange(async language => {
-          try { await this.plugin.setLanguage(language); }
-          catch { new Notice(this.plugin.t('Не удалось сохранить язык')); }
-          this.display();
-        });
-    });
+    const setting = new Setting(this.containerEl);
+    const group = this.containerEl.ownerDocument.createElement('div');
+    group.className = 'legend-track-language-switch';
+    group.setAttribute('role', 'group');
+    setting.controlEl.appendChild(group);
+    const buttons = [];
+    const refresh = () => {
+      setting.setName(this.plugin.t('Язык интерфейса'))
+        .setDesc(this.plugin.t('Язык надписей и уведомлений Legend Track.'));
+      group.setAttribute('aria-label', this.plugin.t('Язык интерфейса'));
+      for (const [language, button] of buttons) {
+        button.setAttribute('aria-pressed', String(this.plugin.settings.language === language));
+      }
+    };
+    for (const [language, label] of [['ru', 'Русский'], ['en', 'English']]) {
+      const button = group.ownerDocument.createElement('button');
+      button.type = 'button'; button.textContent = label; button.lang = language;
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        buttons.forEach(([, item]) => { item.disabled = true; });
+        try { await this.plugin.setLanguage(language); }
+        catch { new Notice(this.plugin.t('Не удалось сохранить язык')); }
+        finally {
+          buttons.forEach(([, item]) => { item.disabled = false; });
+          refresh();
+        }
+      });
+      buttons.push([language, button]);
+      group.appendChild(button);
+    }
+    refresh();
   }
 }
 

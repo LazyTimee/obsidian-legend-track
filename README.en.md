@@ -48,7 +48,7 @@ Changes in the level settings window apply when you click **Save**. **Cancel** o
 
 ## Settings
 
-Open **Settings → Legend Track** and choose **Русский** or **English** under **Language** (initially **Язык**). The selection applies immediately and is saved for this vault. Your custom level names remain as you entered them.
+Open **Settings → Legend Track** and choose **Русский** or **English** using the buttons under **Interface language** (initially **Язык интерфейса**). The selection applies immediately and is saved for this vault. Your custom level names remain as you entered them.
 
 ## Data storage
 

@@ -2,6 +2,8 @@
 
 const english = {
   'Язык': 'Language',
+  'Язык интерфейса': 'Interface language',
+  'Язык надписей и уведомлений Legend Track.': 'Language of Legend Track labels and notifications.',
   'Добавить трекер': 'Add tracker',
   'Уровень': 'Level',
   'Сессии': 'Sessions',
