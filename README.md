@@ -19,11 +19,12 @@ The interface is available in Russian and English. Russian is selected by defaul
 
 ## Installation
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/LazyTimee/obsidian-legend-track/releases/latest).
-2. Create `.obsidian/plugins/legend-track/` in your vault and place these three files in it.
-3. Open **Settings → Community plugins**, allow community plugins, and enable **Legend Track**. Restart Obsidian if the plugin does not appear in the list.
+1. Open **Settings → Community plugins** and allow community plugins.
+2. Browse the plugin directory and search for **Legend Track**.
+3. Click **Install**.
+4. Enable **Legend Track** in the community plugin list.
 
-To update, replace these three files with those from the new release and reload the plugin. Keep your existing `data.json`.
+Install updates through **Community plugins** in Obsidian settings.
 
 ## Quick start
 
