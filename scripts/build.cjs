@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
-const names = ['model', 'document', 'ui', 'main'];
+const names = ['model', 'document', 'i18n', 'ui', 'main'];
 const modules = names.map(name => {
   const source = fs.readFileSync(path.join(root, 'src', name + '.js'), 'utf8');
   new vm.Script(source, { filename: name + '.js' });

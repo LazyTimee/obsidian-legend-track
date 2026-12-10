@@ -2,6 +2,18 @@
 
 const { Modal, Notice } = require('obsidian');
 const model = require('./model');
+const labelKey = Symbol('label');
+
+function labelElement(parent, tag, className, key) {
+  const el = element(parent, tag, className, key);
+  el[labelKey] = key;
+  return el;
+}
+
+function translateLabels(root, t) {
+  if (root[labelKey] !== undefined) root.textContent = t(root[labelKey]);
+  for (const child of root.children) translateLabels(child, t);
+}
 
 function element(parent, tag, className = '', text) {
   const el = parent.ownerDocument.createElement(tag);
@@ -14,7 +26,8 @@ function element(parent, tag, className = '', text) {
 function button(parent, text, label, callback, className = '') {
   const el = element(parent, 'button', 'legend-track-button ' + className, text);
   el.type = 'button';
-  if (!text) element(el, 'span', 'legend-track-sr-only', label);
+  if (text) el[labelKey] = text;
+  else labelElement(el, 'span', 'legend-track-sr-only', label);
   el.addEventListener('click', event => { event.stopPropagation(); callback(event); });
   return el;
 }
@@ -46,14 +59,14 @@ function iconButton(parent, icon, label, callback, className = '') {
   return el;
 }
 
-function drawTracker(root, data, act, settings) {
+function drawTracker(root, data, act, settings, t = text => text) {
   root.replaceChildren();
   root.classList.add('legend-track-widget');
   const display = model.state(data);
   const grid = element(root, 'div', 'legend-track-grid');
   function row(label, value, minus, plus, minusVisible, plusVisible, threshold) {
     const section = element(grid, 'div', 'legend-track-row');
-    element(section, 'span', 'legend-track-label', label);
+    labelElement(section, 'span', 'legend-track-label', label);
     const controls = element(section, 'div', 'legend-track-controls');
     const decrease = iconButton(controls, 'minus', 'Уменьшить: ' + label, () => act(minus));
     decrease.hidden = !minusVisible;
@@ -76,15 +89,18 @@ function drawTracker(root, data, act, settings) {
   }
   const footer = element(root, 'div', 'legend-track-footer');
   const total = element(footer, 'span', 'legend-track-total');
-  element(total, 'span', 'legend-track-total-prefix', 'Всего ');
-  const totalTail = element(total, 'span', 'legend-track-total-tail', 'сессий: ');
+  labelElement(total, 'span', 'legend-track-total-prefix', 'Всего ');
+  const totalTail = element(total, 'span', 'legend-track-total-tail');
+  labelElement(totalTail, 'span', '', 'сессий: ');
   element(totalTail, 'span', 'legend-track-total-value', data.totalSessions);
   iconButton(footer, 'gear', 'Настройки уровней', settings);
+  translateLabels(root, t);
 }
 
 class LevelsModal extends Modal {
-  constructor(app, data, save) {
+  constructor(app, data, save, t = text => text) {
     super(app);
+    this.t = t;
     this.draft = { levels: data.levels.map(level => ({ ...level, [model.SOURCE_NAME]: level.name })), currentLevel: data.currentLevel,
       standardValues: data.standardValues ?? true };
     this.selectedLevel = this.draft.levels.find(level => level.name === data.currentLevel) || null;
@@ -104,8 +120,8 @@ class LevelsModal extends Modal {
     const head = element(table, 'thead');
     const header = element(head, 'tr');
     element(header, 'th');
-    element(header, 'th', '', 'Уровень');
-    element(element(header, 'th'), 'span', 'legend-track-sessions-heading', 'Сессии');
+    labelElement(header, 'th', '', 'Уровень');
+    labelElement(element(header, 'th'), 'span', 'legend-track-sessions-heading', 'Сессии');
     element(header, 'th');
     this.body = element(table, 'tbody');
     this.renderRows();
@@ -117,14 +133,14 @@ class LevelsModal extends Modal {
     element(addRow, 'td');
     const totalRow = element(foot, 'tr', 'legend-track-total-settings');
     element(totalRow, 'td');
-    element(totalRow, 'td', '', 'Всего сессий');
+    labelElement(totalRow, 'td', '', 'Всего сессий');
     const totalControls = element(element(totalRow, 'td'), 'div', 'legend-track-threshold-controls legend-track-total-controls');
     this.resetButton = iconButton(element(totalRow, 'td'), 'reset', 'Сбросить счётчики',
       () => this.resetCounters(), 'legend-track-reset');
     const adjustTotal = delta => {
       if (this.saving) return;
       if (!model.count(this.totalValue)) {
-        new Notice('Всего сессий должно быть целым числом от 0'); return;
+        new Notice(this.t('Всего сессий должно быть целым числом от 0')); return;
       }
       const next = this.totalValue + delta;
       if (!model.count(next) || next < this.currentSessions()) return;
@@ -162,7 +178,10 @@ class LevelsModal extends Modal {
     this.saveButton = button(left, 'Сохранить', 'Сохранить настройки', () => this.commit(), 'mod-cta');
     const right = element(actions, 'div', 'legend-track-cancel-slot');
     this.cancelButton = button(right, 'Отмена', 'Отмена', () => this.close());
+    this.updateLanguage();
   }
+
+  updateLanguage() { translateLabels(this.contentEl, this.t); }
 
   resetCounters() {
     if (this.saving) return;
@@ -248,7 +267,7 @@ class LevelsModal extends Modal {
       const adjustSessions = delta => {
         if (this.saving) return;
         if (!model.count(level.sessions)) {
-          new Notice('Сессии должны быть целым числом от 0'); return;
+          new Notice(this.t('Сессии должны быть целым числом от 0')); return;
         }
         const next = level.sessions + delta;
         if (!model.count(next)) return;
@@ -279,6 +298,7 @@ class LevelsModal extends Modal {
         this.renderRows();
       }, 'legend-track-delete');
     }
+    this.updateLanguage();
   }
 
   startDrag(event, row, handle) {
@@ -321,27 +341,27 @@ class LevelsModal extends Modal {
   async commit() {
     if (this.saving) return;
     if (!model.count(this.totalValue)) {
-      new Notice('Всего сессий должно быть целым числом от 0'); return;
+      new Notice(this.t('Всего сессий должно быть целым числом от 0')); return;
     }
     if (this.totalValue < this.currentSessions()) {
-      new Notice('Всего сессий не может быть меньше текущих сессий'); return;
+      new Notice(this.t('Всего сессий не может быть меньше текущих сессий')); return;
     }
     for (const level of Array.from(this.pendingNames)) {
       const row = Array.from(this.body.children).find(item => this.rowLevels.get(item) === level);
       if (row) this.finishName(level, row.querySelector('.legend-track-level-name'));
     }
     if (this.draft.levels.some(level => !level.name.trim())) {
-      new Notice('Название уровня не должно быть пустым'); return;
+      new Notice(this.t('Название уровня не должно быть пустым')); return;
     }
     if (this.draft.levels.some(level => !model.count(level.sessions))) {
-      new Notice('Сессии должны быть целым числом от 0'); return;
+      new Notice(this.t('Сессии должны быть целым числом от 0')); return;
     }
     this.cleanupDrag?.();
     this.saving = true;
     for (const control of this.contentEl.querySelectorAll('button, input')) control.disabled = true;
     try { await this.saveLevels(this.draft, this.baseline); this.close(); }
     catch (error) {
-      new Notice(error.message);
+      new Notice(this.t(error.message));
       for (const control of this.contentEl.querySelectorAll('button, input')) control.disabled = false;
     } finally { this.saving = false; }
   }

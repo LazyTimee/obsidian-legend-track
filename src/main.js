@@ -1,16 +1,39 @@
 'use strict';
 
-const { Plugin, MarkdownView, MarkdownRenderChild, Notice } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, MarkdownView, MarkdownRenderChild, Notice } = require('obsidian');
 const model = require('./model');
 const documentModel = require('./document');
 const { drawTracker, LevelsModal } = require('./ui');
+const { translate } = require('./i18n');
+
+class LegendTrackSettingsTab extends PluginSettingTab {
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
+
+  display() {
+    this.containerEl.replaceChildren();
+    new Setting(this.containerEl).setName(this.plugin.t('Язык')).addDropdown(dropdown => {
+      dropdown.addOption('ru', 'Русский').addOption('en', 'English')
+        .setValue(this.plugin.settings.language).onChange(async language => {
+          try { await this.plugin.setLanguage(language); }
+          catch { new Notice(this.plugin.t('Не удалось сохранить язык')); }
+          this.display();
+        });
+    });
+  }
+}
 
 class LegendTrack extends Plugin {
-  onload() {
+  async onload() {
+    const saved = await this.loadData();
+    this.settings = saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...saved } : {};
+    this.settings.language = this.settings.language === 'en' ? 'en' : 'ru';
+    this.settingsQueue = Promise.resolve();
     this.records = new Set();
+    this.modals = new Set();
+    this.errors = new Set();
     this.queues = new Map();
     this.stopped = false;
-    this.addCommand({ id: 'add-tracker', name: 'Добавить трекер',
+    this.trackerCommand = this.addCommand({ id: 'add-tracker', name: this.t('Добавить трекер'),
       editorCallback: editor => {
         const newline = editor.getValue().includes('\r\n') ? '\r\n' : '\n';
         const cursor = editor.getCursor();
@@ -19,13 +42,33 @@ class LegendTrack extends Plugin {
         editor.transaction({ changes: [{ from: cursor, to: cursor, text: prefix + content + newline }] }, 'legend-track');
       }
     });
+    this.addSettingTab(new LegendTrackSettingsTab(this.app, this));
     this.registerMarkdownCodeBlockProcessor('legend-track', (source, el, context) => this.render(source, el, context));
     this.registerEvent(this.app.workspace.on('editor-change', () => this.refresh()));
     this.registerEvent(this.app.vault.on('modify', () => this.refresh()));
     this.register(() => {
       this.stopped = true;
       this.records.clear(); this.queues.clear();
+      for (const modal of this.modals) modal.close();
+      this.modals.clear(); this.errors.clear();
     });
+  }
+
+  t(text) { return translate(this.settings.language, text); }
+
+  setLanguage(language) {
+    if (language !== 'ru' && language !== 'en') return Promise.reject(new Error('Unsupported language'));
+    const pending = this.settingsQueue.catch(() => {}).then(async () => {
+      const settings = { ...this.settings, language };
+      await this.saveData(settings);
+      this.settings = settings;
+      this.trackerCommand.name = this.manifest.name + ': ' + this.t('Добавить трекер');
+      for (const record of this.records) this.draw(record);
+      for (const modal of this.modals) modal.updateLanguage();
+      for (const message of this.errors) message.textContent = this.t(model.INVALID_DATA);
+    });
+    this.settingsQueue = pending;
+    return pending;
   }
 
   render(source, el, context) {
@@ -35,8 +78,13 @@ class LegendTrack extends Plugin {
       const pre = el.ownerDocument.createElement('pre');
       pre.textContent = source; el.appendChild(pre);
       const message = el.ownerDocument.createElement('div');
-      message.textContent = model.INVALID_DATA; message.className = 'legend-track-error';
-      el.appendChild(message); return;
+      message.textContent = this.t(model.INVALID_DATA); message.className = 'legend-track-error';
+      el.appendChild(message);
+      this.errors.add(message);
+      const child = new MarkdownRenderChild(message);
+      context.addChild(child);
+      child.register(() => this.errors.delete(message));
+      return;
     }
     const root = el.ownerDocument.createElement('div');
     root.dataset.legendTrack = '';
@@ -63,8 +111,8 @@ class LegendTrack extends Plugin {
 
   draw(record) {
     drawTracker(record.root, record.data,
-      type => this.enqueue(record, data => model.action(data, type)).catch(error => new Notice(error.message)),
-      () => this.openSettings(record));
+      type => this.enqueue(record, data => model.action(data, type)).catch(error => new Notice(this.t(error.message))),
+      () => this.openSettings(record), text => this.t(text));
   }
 
   viewFor(record) {
@@ -109,9 +157,13 @@ class LegendTrack extends Plugin {
   openSettings(record) {
     try {
       this.bind(record);
-      new LevelsModal(this.app, record.data, (draft, baseline) =>
-        this.enqueue(record, data => model.applySettings(data, draft, baseline))).open();
-    } catch (error) { new Notice(error.message); }
+      const modal = new LevelsModal(this.app, record.data, (draft, baseline) =>
+        this.enqueue(record, data => model.applySettings(data, draft, baseline)), text => this.t(text));
+      const onClose = modal.onClose.bind(modal);
+      modal.onClose = () => { onClose(); this.modals.delete(modal); };
+      this.modals.add(modal);
+      modal.open();
+    } catch (error) { new Notice(this.t(error.message)); }
   }
 
   enqueue(record, transform) {
