@@ -1,0 +1,181 @@
+'use strict';
+
+const { Plugin, MarkdownView, MarkdownRenderChild, Notice } = require('obsidian');
+const model = require('./model');
+const documentModel = require('./document');
+const { drawTracker, LevelsModal } = require('./ui');
+
+class LegendTrack extends Plugin {
+  onload() {
+    this.records = new Set();
+    this.queues = new Map();
+    this.stopped = false;
+    this.addCommand({ id: 'add-tracker', name: 'Добавить трекер',
+      editorCallback: editor => {
+        const newline = editor.getValue().includes('\r\n') ? '\r\n' : '\n';
+        const cursor = editor.getCursor();
+        const content = documentModel.creation(model.createTracker(), newline);
+        const prefix = cursor.ch === 0 ? '' : newline;
+        editor.transaction({ changes: [{ from: cursor, to: cursor, text: prefix + content + newline }] }, 'legend-track');
+      }
+    });
+    this.registerMarkdownCodeBlockProcessor('legend-track', (source, el, context) => this.render(source, el, context));
+    this.registerEvent(this.app.workspace.on('editor-change', () => this.refresh()));
+    this.registerEvent(this.app.vault.on('modify', () => this.refresh()));
+    this.register(() => {
+      this.stopped = true;
+      this.records.clear(); this.queues.clear();
+    });
+  }
+
+  render(source, el, context) {
+    let data;
+    try { data = documentModel.parse(source).data; }
+    catch {
+      const pre = el.ownerDocument.createElement('pre');
+      pre.textContent = source; el.appendChild(pre);
+      const message = el.ownerDocument.createElement('div');
+      message.textContent = model.INVALID_DATA; message.className = 'legend-track-error';
+      el.appendChild(message); return;
+    }
+    const root = el.ownerDocument.createElement('div');
+    root.dataset.legendTrack = '';
+    el.appendChild(root);
+    const record = { root, el, context, path: context.sourcePath, source, data,
+      range: null, document: null, view: null };
+    const child = new MarkdownRenderChild(root);
+    context.addChild(child);
+    this.records.add(record);
+    child.register(() => this.records.delete(record));
+    for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick']) {
+      child.registerDomEvent(root, type, event => {
+        event.stopPropagation();
+        if (type === 'pointerdown' || type === 'mousedown') event.preventDefault();
+      });
+    }
+    this.draw(record);
+    const timer = setTimeout(() => {
+      if (!this.records.has(record)) return;
+      try { this.bind(record); } catch { /* Re-resolve when this rendered block is used. */ }
+    }, 0);
+    child.register(() => clearTimeout(timer));
+  }
+
+  draw(record) {
+    drawTracker(record.root, record.data,
+      type => this.enqueue(record, data => model.action(data, type)).catch(error => new Notice(error.message)),
+      () => this.openSettings(record));
+  }
+
+  viewFor(record) {
+    return this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view).find(view =>
+      view instanceof MarkdownView && view.file?.path === record.path && view.containerEl.contains(record.root));
+  }
+
+  bind(record, suppliedText) {
+    const view = this.viewFor(record) || record.view;
+    if (!view || view.file?.path !== record.path) throw new Error('Заметка трекера закрыта');
+    const text = suppliedText === undefined ? view.getViewData() : suppliedText;
+    const candidates = documentModel.blocks(text);
+    let block;
+    if (record.document !== null && record.range !== null) {
+      const previous = documentModel.locate(record.document, record);
+      const range = documentModel.mappedRange(record.document, text, previous);
+      block = candidates.find(candidate => candidate.start === range);
+      if (!block) throw new Error('Трекер изменён или удалён. Обновите отображение заметки');
+    } else {
+      const info = record.context.getSectionInfo(record.el);
+      if (info && documentModel.normalized(info.text) === documentModel.normalized(text)) {
+        const matching = candidates.filter(candidate => info.lineStart >= candidate.startLine && info.lineStart <= candidate.endLine);
+        if (matching.length === 1) block = matching[0];
+      }
+      if (!block) {
+        const roots = Array.from(view.containerEl.querySelectorAll('[data-legend-track]'));
+        const records = new Map(Array.from(this.records, item => [item.root, item]));
+        if (roots.length === candidates.length && roots.indexOf(record.root) >= 0 &&
+            roots.every((root, index) => {
+              const item = records.get(root);
+              return item && documentModel.normalized(item.source) === documentModel.normalized(candidates[index].source);
+            })) block = candidates[roots.indexOf(record.root)];
+      }
+      if (block && documentModel.normalized(record.source) !== documentModel.normalized(block.source)) block = null;
+    }
+    if (!block) throw new Error('Не удалось однозначно найти трекер. Обновите отображение заметки');
+    record.view = view; record.range = block.start; record.document = text; record.source = block.source;
+    record.data = documentModel.parse(block.source).data;
+    return { view, text, block };
+  }
+
+  openSettings(record) {
+    try {
+      this.bind(record);
+      new LevelsModal(this.app, record.data, (draft, baseline) =>
+        this.enqueue(record, data => model.applySettings(data, draft, baseline))).open();
+    } catch (error) { new Notice(error.message); }
+  }
+
+  enqueue(record, transform) {
+    try { this.bind(record); } catch (error) { return Promise.reject(error); }
+    const previous = this.queues.get(record.path) || Promise.resolve();
+    const pending = previous.catch(() => {}).then(() => this.commit(record, transform));
+    this.queues.set(record.path, pending);
+    pending.then(() => {
+      if (this.queues.get(record.path) === pending) this.queues.delete(record.path);
+    }, () => {
+      if (this.queues.get(record.path) === pending) this.queues.delete(record.path);
+    });
+    return pending;
+  }
+
+  async commit(record, transform) {
+    if (this.stopped) throw new Error('Legend Track отключён');
+    const { view } = this.bind(record);
+    const leaf = view.leaf;
+    const original = leaf.getViewState();
+    const reading = view.getMode() === 'preview';
+    const ephemeral = view.getEphemeralState();
+    try {
+      if (reading) await leaf.setViewState({ ...original, state: { ...original.state, mode: 'source' } });
+      if (this.stopped || leaf.view !== view || view.file?.path !== record.path) throw new Error('Заметка трекера изменилась');
+      const editor = view.editor, text = editor.getValue();
+      this.bind(record, text);
+      // Rebase other widgets before combining an external edit with our transaction.
+      for (const other of this.records) {
+        if (other === record || other.path !== record.path || other.document === null) continue;
+        try { this.bind(other, text); }
+        catch { /* Invalid bindings wait for a fresh render. */ }
+      }
+      const change = documentModel.edit(text, record, transform);
+      if (!change.changed) return;
+      const from = editor.offsetToPos(change.from), to = editor.offsetToPos(change.to);
+      editor.transaction({ changes: [{ from, to, text: change.text }] }, 'legend-track');
+      const updated = editor.getValue();
+      const shift = updated.length - text.length;
+      // Rebase live bindings against this exact transaction before any rerender.
+      for (const other of this.records) {
+        if (other.path !== record.path || other.document !== text || other.range === null) continue;
+        if (other.range >= change.to) other.range += shift;
+        other.document = updated;
+      }
+      record.range = change.block.start; record.document = updated; record.data = change.data; record.source = change.text;
+      await view.save();
+      this.refresh();
+    } finally {
+      if (reading && leaf.view === view && view.file?.path === record.path && view.getMode() === 'source') {
+        await leaf.setViewState(original);
+        view.setEphemeralState(ephemeral);
+      }
+    }
+  }
+
+  refresh() {
+    if (this.stopped) return;
+    for (const record of this.records) {
+      if (!record.root.isConnected) continue;
+      try { this.bind(record); this.draw(record); }
+      catch { /* The renderer replaces removed or manually damaged blocks. */ }
+    }
+  }
+}
+
+module.exports = LegendTrack;

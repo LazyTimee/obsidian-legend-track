@@ -1,0 +1,9 @@
+{
+  "name": "legend-track",
+  "version": "0.1.22",
+  "author": "Merfy",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "scripts": { "build": "node scripts/build.cjs" },
+  "engines": { "node": ">=24" }
+}

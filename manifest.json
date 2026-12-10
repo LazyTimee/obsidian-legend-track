@@ -1,0 +1,9 @@
+{
+  "id": "legend-track",
+  "name": "Legend Track",
+  "version": "0.1.22",
+  "minAppVersion": "0.13.19",
+  "description": "Track character levels and campaign sessions with configurable milestones.",
+  "author": "Merfy",
+  "isDesktopOnly": false
+}
