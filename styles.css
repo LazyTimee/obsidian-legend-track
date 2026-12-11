@@ -119,7 +119,15 @@
 .legend-track-widget .legend-track-total { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
 .legend-track-widget .legend-track-total-value { color: var(--text-normal); font-variant-numeric: tabular-nums; }
 .legend-track-widget .legend-track-footer svg { width: 17px; height: 17px; }
-.legend-track-modal { width: min(460px, 94vw); border-radius: 12px; }
+.legend-track-modal {
+  --legend-track-settings-control-size: 28px;
+  --legend-track-settings-sessions-width: 130px;
+  --legend-track-settings-input-height: 32px;
+  --legend-track-settings-font-size: 14px;
+  width: min(460px, 94vw);
+  border-radius: 12px;
+}
+.legend-track-modal .legend-track-icon { width: var(--legend-track-settings-control-size); height: var(--legend-track-settings-control-size); }
 .legend-track-modal .legend-track-levels { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0; font-size: 14px; }
 .legend-track-modal .legend-track-levels th { text-align: left; color: var(--text-muted); font-weight: 400; }
 .legend-track-modal .legend-track-levels td,
@@ -127,22 +135,22 @@
 .legend-track-modal .legend-track-levels td:first-child,
 .legend-track-modal .legend-track-levels td:last-child,
 .legend-track-modal .legend-track-levels th:first-child,
-.legend-track-modal .legend-track-levels th:last-child { width: 28px; padding-left: 0; padding-right: 0; }
+.legend-track-modal .legend-track-levels th:last-child { width: var(--legend-track-settings-control-size); padding-left: 0; padding-right: 0; }
 .legend-track-modal .legend-track-levels th:nth-child(3),
-.legend-track-modal .legend-track-levels td:nth-child(3) { width: 130px; }
-.legend-track-modal .legend-track-sessions-heading { display: block; margin-left: 30px; }
+.legend-track-modal .legend-track-levels td:nth-child(3) { width: var(--legend-track-settings-sessions-width); }
+.legend-track-modal .legend-track-sessions-heading { display: block; margin-left: calc(var(--legend-track-settings-control-size) + 2px); }
 .legend-track-modal .legend-track-levels input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: var(--legend-track-settings-input-height);
   padding: 5px 9px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: var(--background-secondary);
   color: var(--text-normal);
   box-shadow: none;
-  font-size: 14px;
+  font-size: var(--legend-track-settings-font-size);
 }
 .legend-track-modal .legend-track-levels input:focus { border-color: var(--interactive-accent); }
 .legend-track-modal .legend-track-add-row td,
@@ -151,7 +159,7 @@
 .legend-track-modal .legend-track-total-input { font-variant-numeric: tabular-nums; }
 .legend-track-modal .legend-track-threshold-controls {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  grid-template-columns: var(--legend-track-settings-control-size) minmax(0, 1fr) var(--legend-track-settings-control-size);
   align-items: center;
   gap: 2px;
 }
@@ -169,7 +177,7 @@
 .legend-track-modal .legend-track-dragging .legend-track-drag { cursor: grabbing; }
 .legend-track-modal .legend-track-delete:hover { color: var(--text-error); }
 .legend-track-modal input[aria-invalid="true"] { border-color: var(--text-error); }
-.legend-track-modal .legend-track-add { width: 100%; height: 34px; border: 1px solid var(--background-modifier-border); border-radius: 5px; }
+.legend-track-modal .legend-track-add { width: 100%; height: max(34px, var(--legend-track-settings-input-height)); border: 1px solid var(--background-modifier-border); border-radius: 5px; }
 .legend-track-modal .legend-track-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 .legend-track-modal .legend-track-actions .legend-track-button { height: 32px; padding: 0 12px; border-radius: 5px; font-size: 14px; }
 .legend-track-modal .legend-track-actions .legend-track-standard-toggle {
@@ -190,18 +198,87 @@
 .legend-track-modal .legend-track-reset:hover { color: var(--text-error); }
 @media (pointer: coarse) {
   .legend-track-widget { padding: 12px 8px; --legend-track-control-size: 44px; --legend-track-column-gap: 2px; }
-  .legend-track-widget .legend-track-icon,
-  .legend-track-modal .legend-track-icon { width: 44px; height: 44px; }
-  .legend-track-modal .legend-track-levels th:first-child,
-  .legend-track-modal .legend-track-levels th:last-child,
-  .legend-track-modal .legend-track-levels td:first-child,
-  .legend-track-modal .legend-track-levels td:last-child { width: 44px; }
-  .legend-track-modal .legend-track-levels th:nth-child(3),
-  .legend-track-modal .legend-track-levels td:nth-child(3) { width: 96px; }
-  .legend-track-modal .legend-track-sessions-heading { margin-left: 0; }
-  .legend-track-modal .legend-track-threshold-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .legend-track-modal .legend-track-threshold-controls input { grid-column: 1 / -1; grid-row: 1; }
-  .legend-track-modal .legend-track-levels input { height: 44px; font-size: 16px; }
-  .legend-track-modal .legend-track-add { width: 100%; }
+  .legend-track-widget .legend-track-icon { width: 44px; height: 44px; }
+  .legend-track-modal {
+    --legend-track-settings-control-size: 44px;
+    --legend-track-settings-sessions-width: 144px;
+    --legend-track-settings-input-height: 44px;
+    --legend-track-settings-font-size: 16px;
+  }
   .legend-track-modal .legend-track-actions .legend-track-button { min-height: 44px; }
 }
+.is-mobile .legend-track-modal-container {
+  bottom: var(--keyboard-height, 0px);
+  padding: 0;
+}
+.is-mobile .modal.legend-track-modal {
+  --legend-track-settings-control-size: 44px;
+  --legend-track-settings-sessions-width: 144px;
+  --legend-track-settings-input-height: 44px;
+  --legend-track-settings-font-size: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) 0 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.is-mobile .legend-track-modal .modal-header {
+  flex: 0 0 52px;
+  height: 52px;
+  padding: 0;
+  margin: 0;
+}
+.is-mobile .legend-track-modal .modal-close-button {
+  top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 4px);
+  inset-inline-end: max(8px, var(--safe-area-inset-right, env(safe-area-inset-right, 0px)));
+  width: 44px;
+  height: 44px;
+}
+.is-mobile .legend-track-modal .legend-track-modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.is-mobile .legend-track-modal .legend-track-settings-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 max(8px, var(--safe-area-inset-right, env(safe-area-inset-right, 0px))) 12px max(8px, var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
+  scroll-padding-block: 12px;
+}
+.is-mobile .legend-track-modal .legend-track-levels td,
+.is-mobile .legend-track-modal .legend-track-levels th { vertical-align: middle; }
+.is-mobile .legend-track-modal .legend-track-total-settings td { overflow-wrap: anywhere; }
+.is-mobile .legend-track-modal .legend-track-actions {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 12px max(12px, var(--safe-area-inset-right, env(safe-area-inset-right, 0px))) max(12px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) max(12px, var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--modal-background, var(--background-primary));
+}
+.is-mobile .legend-track-modal .legend-track-actions .legend-track-standard-toggle {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.is-mobile .legend-track-modal .legend-track-save-slot,
+.is-mobile .legend-track-modal .legend-track-cancel-slot { min-width: 0; }
+.is-mobile .legend-track-modal .legend-track-actions .legend-track-button {
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+}
+.is-mobile .legend-track-modal .legend-track-save-slot .legend-track-button,
+.is-mobile .legend-track-modal .legend-track-cancel-slot .legend-track-button { width: 100%; }

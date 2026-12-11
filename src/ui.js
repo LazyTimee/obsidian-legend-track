@@ -114,9 +114,12 @@ class LevelsModal extends Modal {
   }
 
   onOpen() {
+    this.containerEl.classList.add('legend-track-modal-container');
     this.modalEl.classList.add('legend-track-modal');
+    this.contentEl.classList.add('legend-track-modal-content');
     this.contentEl.replaceChildren();
-    const table = element(this.contentEl, 'table', 'legend-track-levels');
+    const scroll = element(this.contentEl, 'div', 'legend-track-settings-scroll');
+    const table = element(scroll, 'table', 'legend-track-levels');
     const head = element(table, 'thead');
     const header = element(head, 'tr');
     element(header, 'th');
