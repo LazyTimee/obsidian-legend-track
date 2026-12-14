@@ -145,10 +145,102 @@ module.exports = { SOURCE_NAME, uniqueName, emptyTracker, createTracker, validat
   applyStandardValues, settingsBaseline, applySettings, count, MISSING_LEVEL, INVALID_DATA };
 
 },
+"./counters": function(module, exports, require) {
+'use strict';
+
+const { INVALID_DATA, SOURCE_NAME } = require('./model');
+const LANGUAGE = 'legend-track-counters';
+const STALE = 'Счётчик изменился. Проверьте введённое значение';
+const INVALID_VALUE = 'Введите целое число';
+const integer = /^(?:0|-?[1-9]\d*)$/;
+
+function nameFor(name, counters, except) {
+  const taken = new Set(counters.filter(counter => counter.name !== except).map(counter => counter.name));
+  if (!taken.has(name)) return name;
+  let suffix = 2;
+  while (taken.has(`${name} ${suffix}`)) suffix++;
+  return `${name} ${suffix}`;
+}
+
+function validate(data) {
+  if (!data || !Array.isArray(data.counters) || !data.counters.length) throw new Error(INVALID_DATA);
+  const names = new Set();
+  for (const counter of data.counters) {
+    if (!counter || typeof counter.name !== 'string' || !counter.name || counter.name !== counter.name.trim() ||
+        names.has(counter.name) || typeof counter.value !== 'string' || !integer.test(counter.value)) {
+      throw new Error(INVALID_DATA);
+    }
+    names.add(counter.name);
+  }
+  return data;
+}
+
+function add(data, defaultName) {
+  const counter = { name: nameFor(defaultName, data.counters), value: '0' };
+  return { ...data, counters: [...data.counters, counter] };
+}
+
+function create(defaultName) { return add({ counters: [] }, defaultName); }
+
+function stepValue(counter, delta) {
+  return delta ? { ...counter, value: String(BigInt(counter.value) + delta) } : counter;
+}
+
+function stepValues(data, deltas, requireAll = true) {
+  if (requireAll && [...deltas.keys()].some(name => !data.counters.some(counter => counter.name === name))) {
+    throw new Error(STALE);
+  }
+  const rows = data.counters.map(counter => stepValue(counter, deltas.get(counter.name)));
+  return { ...data, counters: rows };
+}
+
+function apply(data, action, defaultName) {
+  if (action.type === 'add') return add(data, defaultName);
+  const counters = data.counters.slice();
+  const index = counters.findIndex(counter => counter.name === action.counterName);
+  if (index < 0) throw new Error(STALE);
+  const counter = counters[index];
+
+  switch (action.type) {
+    case 'remove':
+      counters.splice(index, 1);
+      if (!counters.length) return null;
+      break;
+    case 'move': {
+      const target = counters.findIndex(item => item.name === action.target);
+      if (target < 0) throw new Error(STALE);
+      counters.splice(index, 1);
+      counters.splice(target, 0, counter);
+      break;
+    }
+    case 'step':
+      counters[index] = stepValue(counter, BigInt(action.delta));
+      break;
+    case 'name':
+    case 'value': {
+      const key = action.type, input = action.input.trim();
+      if (counter[key] !== action.baseline) throw new Error(STALE);
+      if (key === 'value' && !/^[+-]?\d+$/.test(input)) throw new Error(INVALID_VALUE);
+      const value = key === 'name' ? nameFor(input || defaultName, counters, counter.name) : String(BigInt(input));
+      counters[index] = { ...counter, [key]: value };
+      if (key === 'name' && value !== counter.name) counters[index][SOURCE_NAME] = counter.name;
+      break;
+    }
+    default:
+      throw new Error(INVALID_DATA);
+  }
+  return { ...data, counters };
+}
+
+module.exports = { LANGUAGE, INVALID_VALUE, validate, create, apply, stepValue, stepValues };
+
+},
 "./document": function(module, exports, require) {
 'use strict';
 
 const { validate, INVALID_DATA, SOURCE_NAME } = require('./model');
+const counters = require('./counters');
+const LEVELS = 'legend-track';
 
 // The syntax tree retains ranges so an update preserves unrelated JSON text.
 function jsonTree(source) {
@@ -171,9 +263,12 @@ function jsonTree(source) {
     if (ch === '{') {
       position++; node.fields = new Map(); space();
       while (source[position] !== '}') {
+        const keyStart = position;
         const key = string(); space(); position++;
         if (node.fields.has(key)) throw new Error(INVALID_DATA);
-        node.fields.set(key, value(depth + 1)); space();
+        const field = value(depth + 1);
+        field.keyStart = keyStart;
+        node.fields.set(key, field); space();
         if (source[position] !== ',') break;
         position++; space();
       }
@@ -194,8 +289,9 @@ function jsonTree(source) {
   return value();
 }
 
-function parse(source) {
-  try { const tree = jsonTree(source); return { data: validate(JSON.parse(source)), tree }; }
+function parse(source, language = LEVELS) {
+  const check = language === counters.LANGUAGE ? counters.validate : validate;
+  try { const tree = jsonTree(source); return { data: check(JSON.parse(source)), tree }; }
   catch { throw new Error(INVALID_DATA); }
 }
 
@@ -250,6 +346,48 @@ function updateBody(source, next) {
   return replacements(source, edits);
 }
 
+function removeField(edits, tree, key) {
+  const field = tree.fields.get(key);
+  if (!field) return;
+  const fields = Array.from(tree.fields.values());
+  const index = fields.indexOf(field), next = fields[index + 1], previous = fields[index - 1];
+  const start = next || !previous ? field.keyStart : previous.end;
+  edits.push({ start, end: next ? next.keyStart : field.end, text: '' });
+}
+
+function counterEdits(source, tree, old, next) {
+  const edits = fieldEdits(source, tree, old, next, ['name', 'value']);
+  removeField(edits, tree, 'id');
+  return edits;
+}
+
+function updateCounters(source, next) {
+  const { data, tree } = parse(source, counters.LANGUAGE);
+  counters.validate(next);
+  const edits = [];
+  removeField(edits, tree, 'nextId');
+  const array = tree.fields.get('counters');
+  if (data.counters.length === next.counters.length &&
+      data.counters.every((item, index) => item.name === (next.counters[index][SOURCE_NAME] ?? next.counters[index].name))) {
+    data.counters.forEach((item, index) => {
+      edits.push(...counterEdits(source, array.items[index], item, next.counters[index]));
+    });
+  } else {
+    const old = new Map(data.counters.map((item, index) => [item.name, { item, node: array.items[index] }]));
+    const items = next.counters.map(item => {
+      const previous = old.get(item[SOURCE_NAME] ?? item.name);
+      if (!previous) return JSON.stringify(item);
+      const { node } = previous;
+      const raw = source.slice(node.start, node.end);
+      return replacements(raw, counterEdits(raw, jsonTree(raw), previous.item, item));
+    });
+    const newline = source.includes('\r\n') ? '\r\n' : '\n';
+    edits.push({ start: array.start, end: array.end,
+      text: '[' + newline + '    ' + items.join(',' + newline + '    ') + newline + '  ]' });
+  }
+  return replacements(source, edits);
+}
+
 function linesOf(text) {
   const lines = [];
   let offset = 0;
@@ -273,12 +411,12 @@ function blocks(text) {
       while (end < to && !closing.test(lines[end].text)) end++;
       if (end === to) break;
       const language = open[2].trim();
-      if (language === 'legend-track') {
+      if (language === LEVELS || language === counters.LANGUAGE) {
         const bodyStart = lines[i].end + 1;
         const bodyEnd = lines[end].start;
         const source = text.slice(bodyStart, bodyEnd);
         result.push({ start: lines[i].start, end: lines[end].end, startLine: i, endLine: end,
-          bodyStart, bodyEnd, source, ancestors: ancestors.slice(), column });
+          bodyStart, bodyEnd, source, language, ancestors: ancestors.slice(), column });
       } else if (language === 'easy-columns') {
         scan(i + 1, end, ancestors.concat({ startLine: i, endLine: end, start: lines[i].start }));
       }
@@ -308,7 +446,7 @@ function mappedRange(before, after, block) {
 }
 
 function locate(text, binding) {
-  const candidates = blocks(text);
+  const candidates = blocks(text).filter(block => !binding.language || block.language === binding.language);
   if (binding.range !== null && binding.range !== undefined) {
     const exact = candidates.filter(block => block.start === binding.range);
     if (exact.length === 1) return exact[0];
@@ -322,14 +460,19 @@ function locate(text, binding) {
 }
 
 function edit(text, binding, transform) {
-  const block = locate(text, binding), { data } = parse(block.source);
-  const next = transform(data), source = updateBody(block.source, next);
+  const block = locate(text, binding), { data } = parse(block.source, block.language);
+  const next = transform(data);
+  if (next === null && block.language === counters.LANGUAGE) {
+    const to = text[block.end] === '\n' ? block.end + 1 : block.end;
+    return { block, data: null, text: '', from: block.start, to, changed: true };
+  }
+  const source = block.language === counters.LANGUAGE ? updateCounters(block.source, next) : updateBody(block.source, next);
   return { block, data: next, text: source, from: block.bodyStart, to: block.bodyEnd,
     changed: source !== block.source };
 }
 
-function creation(data, newline = '\n') {
-  return '```legend-track' + newline + JSON.stringify(data, null, 2).replace(/\n/g, newline) + newline + '```';
+function creation(data, newline = '\n', language = LEVELS) {
+  return '```' + language + newline + JSON.stringify(data, null, 2).replace(/\n/g, newline) + newline + '```';
 }
 
 module.exports = { jsonTree, parse, updateBody, linesOf, blocks, normalized, mappedRange, locate, edit, creation };
@@ -342,7 +485,18 @@ const english = {
   'Язык': 'Language',
   'Язык интерфейса': 'Interface language',
   'Язык надписей и уведомлений Legend Track.': 'Language of Legend Track labels and notifications.',
-  'Добавить трекер': 'Add tracker',
+  'Добавить трекер уровней': 'Add level tracker',
+  'Добавить счётчик': 'Add counter',
+  'Счётчик': 'Counter',
+  'Название счётчика': 'Counter name',
+  'Значение счётчика': 'Counter value',
+  'Настройки счётчиков': 'Counter settings',
+  'Уменьшить значение': 'Decrease value',
+  'Увеличить значение': 'Increase value',
+  'Переместить счётчик': 'Move counter',
+  'Удалить счётчик': 'Delete counter',
+  'Введите целое число': 'Enter an integer',
+  'Счётчик изменился. Проверьте введённое значение': 'The counter has changed. Check your input',
   'Уровень': 'Level',
   'Сессии': 'Sessions',
   'Уменьшить: Уровень': 'Decrease: Level',
@@ -812,7 +966,265 @@ class LevelsModal extends Modal {
   }
 }
 
-module.exports = { drawTracker, LevelsModal };
+module.exports = { drawTracker, LevelsModal, element, iconButton, translateLabels };
+
+},
+"./counter-ui": function(module, exports, require) {
+'use strict';
+
+const { Modal } = require('obsidian');
+const { LevelsModal, element, iconButton, translateLabels } = require('./ui');
+const { INVALID_VALUE } = require('./counters');
+const { SOURCE_NAME } = require('./model');
+
+function field(parent, counterName, key, act, t, inline = false) {
+  const label = key === 'name' ? 'Название счётчика' : 'Значение счётчика';
+  const group = inline ? element(parent, 'div', `legend-track-counter-field legend-track-counter-${key}`) : parent;
+  const display = inline ? element(group, 'button', 'legend-track-button legend-track-counter-display') : null;
+  const inputLabel = element(group, 'label', 'legend-track-counter-input-label');
+  const caption = element(inputLabel, 'span', 'legend-track-sr-only');
+  const input = element(inputLabel, 'input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.hidden = inline;
+  let value = '', baseline = '', editing = false, pending = false, retained = false;
+
+  function showValue() {
+    if (!inline) return;
+    display.textContent = value;
+    display.hidden = false;
+    input.hidden = true;
+  }
+
+  async function finish(restoreFocus = false) {
+    if (!editing) return;
+    editing = false;
+    const changed = input.value !== baseline;
+    if (!changed) {
+      input.value = value;
+      showValue();
+      if (restoreFocus) display?.focus();
+      return;
+    }
+    pending = true;
+    const result = await act({ type: key, counterName, input: input.value, baseline });
+    pending = false;
+    if (!editing) {
+      retained = !!result?.error && result.error !== INVALID_VALUE;
+      if (retained) return;
+      const current = result?.counters?.find(counter => (counter[SOURCE_NAME] ?? counter.name) === counterName);
+      if (current) value = current[key];
+      input.value = value;
+      showValue();
+      if (restoreFocus && display?.isConnected) display.focus();
+    }
+  }
+
+  if (display) {
+    display.type = 'button';
+    display.addEventListener('click', event => {
+      event.stopPropagation();
+      if (pending) return;
+      input.hidden = false;
+      display.hidden = true;
+      input.focus();
+      input.select();
+    });
+    input.addEventListener('input', () => { display.textContent = input.value; });
+  }
+  input.addEventListener('focus', () => { baseline = value; editing = true; });
+  input.addEventListener('blur', () => finish());
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (display) finish(true);
+    else input.blur();
+  });
+
+  return {
+    update(counter) {
+      value = counter[key];
+      caption.textContent = `${t(label)}: ${counter.name}`;
+      if (!editing && !pending && !retained && input.value !== value) input.value = value;
+      if (display && !display.hidden && display.textContent !== value) display.textContent = value;
+    },
+    finish
+  };
+}
+
+function steps(parent, counterName, act, makeValue) {
+  iconButton(parent, 'minus', 'Уменьшить значение', () => act({ type: 'step', counterName, delta: -1 }));
+  const value = makeValue();
+  iconButton(parent, 'plus', 'Увеличить значение', () => act({ type: 'step', counterName, delta: 1 }));
+  return value;
+}
+
+function syncRows(parent, rows, counters, makeRow) {
+  const names = new Set(counters.map(counter => counter.name));
+  for (const [counterName, row] of rows) {
+    if (names.has(counterName)) continue;
+    row.dispose?.();
+    parent.removeChild(row.el);
+    rows.delete(counterName);
+  }
+  counters.forEach((counter, index) => {
+    let row = rows.get(counter.name);
+    if (!row) {
+      row = makeRow(counter.name);
+      rows.set(counter.name, row);
+    }
+    const current = parent.children[index];
+    if (current !== row.el) parent.insertBefore(row.el, current || null);
+    row.name.update(counter);
+    row.value.update(counter);
+  });
+}
+
+function counterWidget(root, act, settings, t) {
+  root.classList.add('legend-track-widget', 'legend-track-counters-widget');
+  const grid = element(root, 'div', 'legend-track-counters-grid');
+  const footer = element(root, 'div', 'legend-track-counters-footer');
+  iconButton(footer, 'gear', 'Настройки счётчиков', settings);
+  const rows = new Map();
+  const markRows = () => {
+    const cards = Array.from(grid.children);
+    const tops = cards.map(card => card.offsetTop);
+    cards.forEach((card, index) => {
+      card.classList.toggle('legend-track-counter-separated', index > 0 && tops[index] === tops[index - 1]);
+    });
+  };
+  const ResizeObserver = root.ownerDocument.defaultView?.ResizeObserver;
+  const observer = ResizeObserver ? new ResizeObserver(markRows) : null;
+  observer?.observe(grid);
+  function makeRow(counterName) {
+    const el = element(grid, 'div', 'legend-track-counter');
+    const name = field(el, counterName, 'name', act, t, true);
+    const controls = element(el, 'div', 'legend-track-controls');
+    const value = steps(controls, counterName, act, () => field(controls, counterName, 'value', act, t, true));
+    observer?.observe(el);
+    return { el, name, value, dispose: () => observer?.unobserve(el) };
+  }
+  return {
+    update(data) {
+      syncRows(grid, rows, data.counters, makeRow);
+      translateLabels(root, t);
+      markRows();
+    },
+    updateValue(counter) { rows.get(counter.name)?.value.update(counter); },
+    dispose() { observer?.disconnect(); }
+  };
+}
+
+class CountersModal extends Modal {
+  constructor(app, data, act, t) {
+    super(app);
+    this.data = data;
+    this.act = act;
+    this.t = t;
+    this.rows = new Map();
+  }
+
+  onOpen() {
+    this.containerEl.classList.add('legend-track-modal-container');
+    this.modalEl.classList.add('legend-track-modal', 'legend-track-counter-modal');
+    this.contentEl.classList.add('legend-track-modal-content');
+    const scroll = element(this.contentEl, 'div', 'legend-track-settings-scroll');
+    const table = element(scroll, 'table', 'legend-track-levels legend-track-counter-settings');
+    this.body = element(table, 'tbody');
+    const footer = element(element(table, 'tfoot'), 'tr', 'legend-track-add-row');
+    element(footer, 'td');
+    const addCell = element(footer, 'td');
+    addCell.setAttribute('colspan', '2');
+    element(footer, 'td');
+    iconButton(addCell, 'plus', 'Добавить счётчик', () => this.act({ type: 'add' }), 'legend-track-add');
+    this.update(this.data);
+    LevelsModal.prototype.watchMobileKeyboard.call(this, scroll);
+  }
+
+  update(data) {
+    this.data = data;
+    if (!this.body) return;
+    syncRows(this.body, this.rows, data.counters, counterName => this.makeRow(counterName));
+    translateLabels(this.contentEl, this.t);
+  }
+
+  updateLanguage() { this.update(this.data); }
+
+  updateValue(counter) { this.rows.get(counter.name)?.value.update(counter); }
+
+  makeRow(counterName) {
+    const el = element(this.body, 'tr', 'legend-track-counter-setting');
+    el.dataset.counterName = counterName;
+    const handle = iconButton(element(el, 'td'), 'grip', 'Переместить счётчик', () => {}, 'legend-track-drag');
+    handle.addEventListener('pointerdown', event => this.startDrag(event, el, handle));
+    handle.addEventListener('keydown', event => {
+      const direction = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const index = this.data.counters.findIndex(counter => counter.name === counterName);
+      const target = this.data.counters[index + direction];
+      if (target) this.act({ type: 'move', counterName, target: target.name });
+    });
+    const name = field(element(el, 'td'), counterName, 'name', this.act, this.t);
+    const controls = element(element(el, 'td'), 'div', 'legend-track-threshold-controls');
+    const value = steps(controls, counterName, this.act, () => field(controls, counterName, 'value', this.act, this.t));
+    iconButton(element(el, 'td'), 'trash', 'Удалить счётчик', () => this.act({ type: 'remove', counterName }), 'legend-track-delete');
+    return { el, name, value };
+  }
+
+  startDrag(event, row, handle) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    this.cleanupDrag?.();
+    const doc = row.ownerDocument, pointerId = event.pointerId;
+    let target;
+    row.classList.add('legend-track-dragging');
+    handle.setPointerCapture?.(pointerId);
+    const move = next => {
+      if (next.pointerId !== pointerId) return;
+      next.preventDefault();
+      target?.classList.remove('legend-track-counter-drop');
+      const candidate = doc.elementFromPoint(next.clientX, next.clientY)?.closest('.legend-track-counter-setting');
+      target = candidate && candidate !== row && candidate.parentElement === this.body ? candidate : null;
+      target?.classList.add('legend-track-counter-drop');
+    };
+    const finish = next => {
+      if (next.pointerId !== pointerId) return;
+      this.cleanupDrag();
+      if (next.type === 'pointerup' && target) {
+        this.act({ type: 'move', counterName: row.dataset.counterName, target: target.dataset.counterName });
+      }
+    };
+    doc.addEventListener('pointermove', move, { passive: false });
+    doc.addEventListener('pointerup', finish);
+    doc.addEventListener('pointercancel', finish);
+    this.cleanupDrag = () => {
+      doc.removeEventListener('pointermove', move);
+      doc.removeEventListener('pointerup', finish);
+      doc.removeEventListener('pointercancel', finish);
+      row.classList.remove('legend-track-dragging');
+      target?.classList.remove('legend-track-counter-drop');
+      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+      this.cleanupDrag = null;
+    };
+  }
+
+  onClose() {
+    this.cleanupDrag?.();
+    this.stopWatchingKeyboard?.();
+    for (const row of this.rows.values()) {
+      row.name.finish();
+      row.value.finish();
+    }
+    this.body = null;
+    this.rows.clear();
+    this.contentEl.replaceChildren();
+  }
+}
+
+module.exports = { counterWidget, CountersModal };
 
 },
 "./main": function(module, exports, require) {
@@ -820,9 +1232,12 @@ module.exports = { drawTracker, LevelsModal };
 
 const { Plugin, PluginSettingTab, Setting, MarkdownView, MarkdownRenderChild, Notice } = require('obsidian');
 const model = require('./model');
+const counters = require('./counters');
 const documentModel = require('./document');
 const { drawTracker, LevelsModal } = require('./ui');
+const { counterWidget, CountersModal } = require('./counter-ui');
 const { translate } = require('./i18n');
+const COUNTER_SETTLE_MS = 100;
 
 class LegendTrackSettingsTab extends PluginSettingTab {
   constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
@@ -833,12 +1248,13 @@ class LegendTrackSettingsTab extends PluginSettingTab {
     const group = this.containerEl.ownerDocument.createElement('div');
     group.className = 'legend-track-language-switch';
     group.setAttribute('role', 'group');
+    setting.nameEl.id = 'legend-track-language-label';
+    group.setAttribute('aria-labelledby', setting.nameEl.id);
     setting.controlEl.appendChild(group);
     const buttons = [];
     const refresh = () => {
       setting.setName(this.plugin.t('Язык интерфейса'))
         .setDesc(this.plugin.t('Язык надписей и уведомлений Legend Track.'));
-      group.setAttribute('aria-label', this.plugin.t('Язык интерфейса'));
       for (const [language, button] of buttons) {
         button.setAttribute('aria-pressed', String(this.plugin.settings.language === language));
       }
@@ -873,23 +1289,26 @@ class LegendTrack extends Plugin {
     this.modals = new Set();
     this.errors = new Set();
     this.queues = new Map();
+    this.counterBursts = new Map();
+    this.stopping = false;
     this.stopped = false;
-    this.trackerCommand = this.addCommand({ id: 'add-tracker', name: this.t('Добавить трекер'),
-      editorCallback: editor => {
-        const newline = editor.getValue().includes('\r\n') ? '\r\n' : '\n';
-        const cursor = editor.getCursor();
-        const content = documentModel.creation(model.createTracker(), newline);
-        const prefix = cursor.ch === 0 ? '' : newline;
-        editor.transaction({ changes: [{ from: cursor, to: cursor, text: prefix + content + newline }] }, 'legend-track');
-      }
-    });
+    this.trackerCommand = this.addInsertCommand('add-tracker', 'Добавить трекер уровней', 'legend-track', model.createTracker);
+    this.counterCommand = this.addInsertCommand('add-counter', 'Добавить счётчик', counters.LANGUAGE,
+      () => counters.create(this.t('Счётчик')));
     this.addSettingTab(new LegendTrackSettingsTab(this.app, this));
     this.registerMarkdownCodeBlockProcessor('legend-track', (source, el, context) => this.render(source, el, context));
+    this.registerMarkdownCodeBlockProcessor(counters.LANGUAGE, (source, el, context) =>
+      this.render(source, el, context, counters.LANGUAGE));
     this.registerEvent(this.app.workspace.on('editor-change', () => this.refresh()));
     this.registerEvent(this.app.vault.on('modify', () => this.refresh()));
     this.register(() => {
-      this.stopped = true;
-      this.records.clear(); this.queues.clear();
+      this.stopping = true;
+      for (const record of this.counterBursts.keys()) this.flushCounterSteps(record);
+      const writes = [...this.queues.values()];
+      if (writes.length) Promise.allSettled(writes).then(() => { this.stopped = true; });
+      else this.stopped = true;
+      for (const record of this.records) record.counterWidget?.dispose();
+      this.records.clear();
       for (const modal of this.modals) modal.close();
       this.modals.clear(); this.errors.clear();
     });
@@ -897,13 +1316,24 @@ class LegendTrack extends Plugin {
 
   t(text) { return translate(this.settings.language, text); }
 
+  addInsertCommand(id, name, language, create) {
+    return this.addCommand({ id, name: this.t(name), editorCallback: editor => {
+      const newline = editor.getValue().includes('\r\n') ? '\r\n' : '\n';
+      const cursor = editor.getCursor();
+      const content = documentModel.creation(create(), newline, language);
+      const prefix = cursor.ch === 0 ? '' : newline;
+      editor.transaction({ changes: [{ from: cursor, to: cursor, text: prefix + content + newline }] }, 'legend-track');
+    } });
+  }
+
   setLanguage(language) {
     if (language !== 'ru' && language !== 'en') return Promise.reject(new Error('Unsupported language'));
     const pending = this.settingsQueue.catch(() => {}).then(async () => {
       const settings = { ...this.settings, language };
       await this.saveData(settings);
       this.settings = settings;
-      this.trackerCommand.name = this.manifest.name + ': ' + this.t('Добавить трекер');
+      this.trackerCommand.name = this.manifest.name + ': ' + this.t('Добавить трекер уровней');
+      this.counterCommand.name = this.manifest.name + ': ' + this.t('Добавить счётчик');
       for (const record of this.records) this.draw(record);
       for (const modal of this.modals) modal.updateLanguage();
       for (const message of this.errors) message.textContent = this.t(model.INVALID_DATA);
@@ -912,9 +1342,9 @@ class LegendTrack extends Plugin {
     return pending;
   }
 
-  render(source, el, context) {
+  render(source, el, context, language = 'legend-track') {
     let data;
-    try { data = documentModel.parse(source).data; }
+    try { data = documentModel.parse(source, language).data; }
     catch {
       const pre = el.ownerDocument.createElement('pre');
       pre.textContent = source; el.appendChild(pre);
@@ -930,16 +1360,21 @@ class LegendTrack extends Plugin {
     const root = el.ownerDocument.createElement('div');
     root.dataset.legendTrack = '';
     el.appendChild(root);
-    const record = { root, el, context, path: context.sourcePath, source, data,
+    const record = { root, el, context, path: context.sourcePath, source, data, language,
       range: null, document: null, view: null };
     const child = new MarkdownRenderChild(root);
     context.addChild(child);
     this.records.add(record);
-    child.register(() => this.records.delete(record));
+    child.register(() => {
+      if (!this.stopping) this.flushCounterSteps(record);
+      this.records.delete(record);
+      record.counterWidget?.dispose();
+    });
     for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick']) {
       child.registerDomEvent(root, type, event => {
         event.stopPropagation();
-        if (type === 'pointerdown' || type === 'mousedown') event.preventDefault();
+        if ((type === 'pointerdown' || type === 'mousedown') &&
+            !(language === counters.LANGUAGE && event.target?.tagName === 'INPUT')) event.preventDefault();
       });
     }
     this.draw(record);
@@ -951,6 +1386,14 @@ class LegendTrack extends Plugin {
   }
 
   draw(record) {
+    if (record.language === counters.LANGUAGE) {
+      if (!record.counterWidget) {
+        record.counterWidget = counterWidget(record.root, action => this.changeCounter(record, action),
+          () => this.openSettings(record), text => this.t(text));
+      }
+      record.counterWidget.update(this.displayedCounters(record));
+      return;
+    }
     drawTracker(record.root, record.data,
       type => this.enqueue(record, data => model.action(data, type)).catch(error => new Notice(this.t(error.message))),
       () => this.openSettings(record), text => this.t(text));
@@ -962,10 +1405,11 @@ class LegendTrack extends Plugin {
   }
 
   bind(record, suppliedText) {
+    if (record.deleted) throw new Error('Трекер изменён или удалён. Обновите отображение заметки');
     const view = this.viewFor(record) || record.view;
     if (!view || view.file?.path !== record.path) throw new Error('Заметка трекера закрыта');
     const text = suppliedText === undefined ? view.getViewData() : suppliedText;
-    const candidates = documentModel.blocks(text);
+    const candidates = documentModel.blocks(text).filter(block => block.language === record.language);
     let block;
     if (record.document !== null && record.range !== null) {
       const previous = documentModel.locate(record.document, record);
@@ -980,8 +1424,9 @@ class LegendTrack extends Plugin {
         if (matching.length === 1) block = matching[0];
       }
       if (!block) {
-        const roots = Array.from(view.containerEl.querySelectorAll('[data-legend-track]'));
         const records = new Map(Array.from(this.records, item => [item.root, item]));
+        const roots = Array.from(view.containerEl.querySelectorAll('[data-legend-track]')).filter(root =>
+          records.get(root)?.language === record.language);
         const index = roots.indexOf(record.root);
         if (index >= 0 && roots.length === candidates.length &&
             roots.every((root, index) => {
@@ -1001,15 +1446,18 @@ class LegendTrack extends Plugin {
     }
     if (!block) throw new Error('Не удалось однозначно найти трекер. Обновите отображение заметки');
     record.view = view; record.range = block.start; record.document = text; record.source = block.source;
-    record.data = documentModel.parse(block.source).data;
+    record.data = documentModel.parse(block.source, block.language).data;
     return { view, text, block };
   }
 
   openSettings(record) {
     try {
       this.bind(record);
-      const modal = new LevelsModal(this.app, record.data, (draft, baseline) =>
+      const modal = record.language === counters.LANGUAGE
+        ? new CountersModal(this.app, this.displayedCounters(record), action => this.changeCounter(record, action), text => this.t(text))
+        : new LevelsModal(this.app, record.data, (draft, baseline) =>
         this.enqueue(record, data => model.applySettings(data, draft, baseline)), text => this.t(text));
+      if (record.language === counters.LANGUAGE) modal.record = record;
       const onClose = modal.onClose.bind(modal);
       modal.onClose = () => { onClose(); this.modals.delete(modal); };
       this.modals.add(modal);
@@ -1017,10 +1465,92 @@ class LegendTrack extends Plugin {
     } catch (error) { new Notice(this.t(error.message)); }
   }
 
-  enqueue(record, transform) {
+  async changeCounter(record, action) {
+    if (this.stopping) return;
+    try {
+      const nameWrite = record.counterNameWrites?.get(action.counterName);
+      const targetWrite = record.counterNameWrites?.get(action.target);
+      if (nameWrite || targetWrite) {
+        const [counterName, target] = await Promise.all([nameWrite ?? action.counterName, targetWrite ?? action.target]);
+        if (counterName === null || target === null || this.stopping) return;
+        action = { ...action, counterName, target };
+      }
+      if (action.type === 'step') return this.stepCounter(record, action);
+      for (const pending of this.counterBursts.keys()) {
+        if (pending.path === record.path) this.flushCounterSteps(pending);
+      }
+      const write = this.enqueue(record, data => counters.apply(data, action, this.t('Счётчик')));
+      if (action.type !== 'name' && action.type !== 'remove') return await write;
+      const nameAfterWrite = write.then(data => action.type === 'remove' ? null :
+        data.counters.find(item => item[model.SOURCE_NAME] === action.counterName)?.name ?? action.counterName,
+      () => action.counterName);
+      record.counterNameWrites ??= new Map();
+      record.counterNameWrites.set(action.counterName, nameAfterWrite);
+      try { return await write; }
+      finally {
+        if (record.counterNameWrites.get(action.counterName) === nameAfterWrite) record.counterNameWrites.delete(action.counterName);
+      }
+    } catch (error) {
+      new Notice(this.t(error.message));
+      return { error: error.message };
+    }
+  }
+
+  displayedCounters(record) {
+    let data = record.data;
+    for (const deltas of record.counterPreviews || []) data = counters.stepValues(data, deltas, false);
+    return data;
+  }
+
+  stepCounter(record, action) {
+    let burst = this.counterBursts.get(record);
+    if (!burst) {
+      this.bind(record);
+      burst = { deltas: new Map(), timer: null };
+      record.counterPreviews ??= new Set();
+      record.counterPreviews.add(burst.deltas);
+      this.counterBursts.set(record, burst);
+    }
+    const { counterName, delta } = action;
+    const net = (burst.deltas.get(counterName) ?? 0n) + BigInt(delta);
+    if (net) burst.deltas.set(counterName, net);
+    else burst.deltas.delete(counterName);
+    clearTimeout(burst.timer);
+    burst.timer = setTimeout(() => this.flushCounterSteps(record), COUNTER_SETTLE_MS);
+    const persisted = record.data.counters.find(item => item.name === counterName);
+    let predictedDelta = 0n;
+    for (const deltas of record.counterPreviews) predictedDelta += deltas.get(counterName) ?? 0n;
+    const counter = persisted && counters.stepValue(persisted, predictedDelta);
+    if (counter) {
+      record.counterWidget.updateValue(counter);
+      for (const modal of this.modals) {
+        if (modal.record === record) modal.updateValue(counter);
+      }
+    }
+  }
+
+  flushCounterSteps(record) {
+    const burst = this.counterBursts.get(record);
+    if (!burst) return;
+    clearTimeout(burst.timer);
+    this.counterBursts.delete(record);
+    const clearPreview = () => record.counterPreviews.delete(burst.deltas);
+    if (!burst.deltas.size) {
+      clearPreview();
+      return;
+    }
+    return this.enqueue(record, data => counters.stepValues(data, burst.deltas), clearPreview).catch(error => {
+      clearPreview();
+      new Notice(this.t(error.message));
+      if (record.root.isConnected && !record.deleted && !this.stopping) this.draw(record);
+      this.refresh();
+    });
+  }
+
+  enqueue(record, transform, onWritten) {
     try { this.bind(record); } catch (error) { return Promise.reject(error); }
     const previous = this.queues.get(record.path) || Promise.resolve();
-    const pending = previous.catch(() => {}).then(() => this.commit(record, transform));
+    const pending = previous.catch(() => {}).then(() => this.commit(record, transform, onWritten));
     this.queues.set(record.path, pending);
     pending.then(() => {
       if (this.queues.get(record.path) === pending) this.queues.delete(record.path);
@@ -1030,8 +1560,8 @@ class LegendTrack extends Plugin {
     return pending;
   }
 
-  async commit(record, transform) {
-    if (this.stopped) throw new Error('Legend Track отключён');
+  async commit(record, transform, onWritten) {
+    if (this.stopped || (this.stopping && !onWritten)) throw new Error('Legend Track отключён');
     const { view } = this.bind(record);
     const leaf = view.leaf;
     const original = leaf.getViewState();
@@ -1039,7 +1569,9 @@ class LegendTrack extends Plugin {
     const ephemeral = view.getEphemeralState();
     try {
       if (reading) await leaf.setViewState({ ...original, state: { ...original.state, mode: 'source' } });
-      if (this.stopped || leaf.view !== view || view.file?.path !== record.path) throw new Error('Заметка трекера изменилась');
+      if (this.stopped || (this.stopping && !onWritten) || leaf.view !== view || view.file?.path !== record.path) {
+        throw new Error('Заметка трекера изменилась');
+      }
       const editor = view.editor, text = editor.getValue();
       this.bind(record, text);
       // Rebase other widgets before combining an external edit with our transaction.
@@ -1049,20 +1581,34 @@ class LegendTrack extends Plugin {
         catch { /* Invalid bindings wait for a fresh render. */ }
       }
       const change = documentModel.edit(text, record, transform);
-      if (!change.changed) return;
+      if (!change.changed) {
+        onWritten?.();
+        return change.data;
+      }
       const from = editor.offsetToPos(change.from), to = editor.offsetToPos(change.to);
-      editor.transaction({ changes: [{ from, to, text: change.text }] }, 'legend-track');
+      this.writingCounterBurst = !!onWritten;
+      try { editor.transaction({ changes: [{ from, to, text: change.text }] }, 'legend-track'); }
+      finally { this.writingCounterBurst = false; }
       const updated = editor.getValue();
       const shift = updated.length - text.length;
       // Rebase live bindings against this exact transaction before any rerender.
       for (const other of this.records) {
         if (other.path !== record.path || other.document !== text || other.range === null) continue;
+        if (change.data === null && other.range === change.block.start) other.deleted = true;
         if (other.range >= change.to) other.range += shift;
         other.document = updated;
       }
+      if (change.data === null) record.deleted = true;
       record.range = change.block.start; record.document = updated; record.data = change.data; record.source = change.text;
+      onWritten?.();
       await view.save();
       this.refresh();
+      if (record.deleted) {
+        for (const modal of this.modals) {
+          if (modal.record?.deleted) modal.close();
+        }
+      }
+      return change.data;
     } finally {
       if (reading && leaf.view === view && view.file?.path === record.path && view.getMode() === 'source') {
         await leaf.setViewState(original);
@@ -1072,11 +1618,16 @@ class LegendTrack extends Plugin {
   }
 
   refresh() {
-    if (this.stopped) return;
+    if (this.stopping || this.writingCounterBurst) return;
     for (const record of this.records) {
       if (!record.root.isConnected) continue;
       try { this.bind(record); this.draw(record); }
       catch { /* The renderer replaces removed or manually damaged blocks. */ }
+    }
+    for (const modal of this.modals) {
+      if (!modal.record || modal.record.deleted) continue;
+      try { this.bind(modal.record); modal.update(this.displayedCounters(modal.record)); }
+      catch { /* Keep open settings until the block can be resolved again. */ }
     }
   }
 }

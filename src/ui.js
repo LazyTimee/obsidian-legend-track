@@ -416,4 +416,4 @@ class LevelsModal extends Modal {
   }
 }
 
-module.exports = { drawTracker, LevelsModal };
+module.exports = { drawTracker, LevelsModal, element, iconButton, translateLabels };

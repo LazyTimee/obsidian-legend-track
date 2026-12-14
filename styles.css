@@ -60,6 +60,9 @@
   text-align: center;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.legend-track-widget .legend-track-value,
+.legend-track-counters-widget .legend-track-counter-value {
   font-size: 20px;
   line-height: 28px;
   font-weight: 600;
@@ -291,3 +294,80 @@
 }
 .is-mobile .legend-track-modal .legend-track-save-slot .legend-track-button,
 .is-mobile .legend-track-modal .legend-track-cancel-slot .legend-track-button { width: 100%; }
+
+.legend-track-counters-widget {
+  --legend-track-counter-gap: 20px;
+  padding-inline: 8px;
+}
+.legend-track-counters-widget .legend-track-counters-grid {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px var(--legend-track-counter-gap);
+}
+.legend-track-counters-widget .legend-track-counter {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  padding-inline: 2px;
+  text-align: center;
+}
+.legend-track-counters-widget .legend-track-counter-separated::before {
+  content: '';
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: calc(var(--legend-track-counter-gap) / -2);
+  width: 1px;
+  background: var(--background-modifier-border);
+  pointer-events: none;
+}
+.legend-track-counters-widget .legend-track-controls {
+  grid-template-columns: minmax(0, var(--legend-track-control-size)) minmax(1ch, max-content) minmax(0, var(--legend-track-control-size));
+  width: max-content;
+  margin-inline: auto;
+}
+.legend-track-counters-widget .legend-track-controls .legend-track-icon { max-width: 100%; }
+.legend-track-counters-widget .legend-track-counter-field { position: relative; min-width: 1ch; }
+.legend-track-counters-widget .legend-track-counter-name { margin-bottom: 4px; color: var(--text-muted); }
+.legend-track-counters-widget .legend-track-counter-field input,
+.legend-track-counters-widget .legend-track-counter-display {
+  box-sizing: border-box;
+  min-width: 1ch;
+  padding: 2px 3px;
+  border-width: 1px;
+  text-align: center;
+  font: inherit;
+  font-variant-numeric: inherit;
+}
+.legend-track-counters-widget .legend-track-counter-display {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  height: auto;
+  min-height: 28px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border-style: solid;
+  border-color: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+.legend-track-counters-widget .legend-track-counter-field input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.legend-track-counters-widget .legend-track-counter-display:hover { background: var(--background-modifier-hover); }
+.legend-track-counters-widget .legend-track-counter-display[hidden] { display: block; visibility: hidden; }
+.legend-track-counters-widget .legend-track-counter-field input[hidden] { display: none; }
+.legend-track-counter-input-label { display: block; min-width: 0; }
+.legend-track-counters-widget .legend-track-counters-footer { display: flex; justify-content: flex-end; margin-top: 6px; }
+.legend-track-counter-modal .legend-track-settings-scroll { max-height: 65vh; overflow-y: auto; }
+.legend-track-modal .legend-track-counter-drop { box-shadow: inset 0 -2px var(--interactive-accent); }

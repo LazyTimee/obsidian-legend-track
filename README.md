@@ -30,7 +30,7 @@ Install updates through **Community plugins** in Obsidian settings.
 
 1. Open a note in editing mode.
 2. Place the cursor where you want the tracker.
-3. Run **Legend Track: Add tracker** from the command palette. With the default Russian interface, the command is **Legend Track: Добавить трекер**.
+3. Run **Legend Track: Add level tracker** from the command palette. With the default Russian interface, the command is **Legend Track: Добавить трекер уровней**.
 4. Click **⚙**, configure your levels, and click **Save**.
 
 A new tracker starts with ten levels named “1” through “10”. The first level is selected, both counters are zero, and **Standard** mode is enabled.
@@ -47,13 +47,17 @@ A new tracker starts with ten levels named “1” through “10”. The first l
 
 Changes in the level settings window apply when you click **Save**. **Cancel** or closing the window discards them.
 
+### Custom counters
+
+Run **Legend Track: Add counter** (in Russian, **Legend Track: Добавить счётчик**) to insert a block with one counter at zero. Use **− / +** to step by one, including below zero. Click a name or number to edit it. Open **⚙** to add, reorder, edit, or delete counters. Fields apply on Enter or when you leave them. Deleting the last counter removes its block.
+
 ## Settings
 
 Open **Settings → Legend Track** and choose **Русский** or **English** using the buttons under **Interface language** (initially **Язык интерфейса**). The selection applies immediately and is saved for this vault. Your custom level names remain as you entered them.
 
 ## Data storage
 
-Each tracker's levels, current sessions, and total sessions are stored as JSON inside a `legend-track` fenced block in the note. Copying the note copies its progress. Legend Track is required to display the widget in another vault.
+Levels and session counts are stored in `legend-track` fenced blocks. Custom counters are stored in `legend-track-counters` fenced blocks. Copying the note copies both types of data. Legend Track is required to display the widgets in another vault.
 
 Source mode and disabling the plugin leave the original markup accessible. The language preference is stored separately in the plugin's `data.json`.
 

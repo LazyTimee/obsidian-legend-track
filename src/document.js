@@ -1,6 +1,8 @@
 'use strict';
 
 const { validate, INVALID_DATA, SOURCE_NAME } = require('./model');
+const counters = require('./counters');
+const LEVELS = 'legend-track';
 
 // The syntax tree retains ranges so an update preserves unrelated JSON text.
 function jsonTree(source) {
@@ -23,9 +25,12 @@ function jsonTree(source) {
     if (ch === '{') {
       position++; node.fields = new Map(); space();
       while (source[position] !== '}') {
+        const keyStart = position;
         const key = string(); space(); position++;
         if (node.fields.has(key)) throw new Error(INVALID_DATA);
-        node.fields.set(key, value(depth + 1)); space();
+        const field = value(depth + 1);
+        field.keyStart = keyStart;
+        node.fields.set(key, field); space();
         if (source[position] !== ',') break;
         position++; space();
       }
@@ -46,8 +51,9 @@ function jsonTree(source) {
   return value();
 }
 
-function parse(source) {
-  try { const tree = jsonTree(source); return { data: validate(JSON.parse(source)), tree }; }
+function parse(source, language = LEVELS) {
+  const check = language === counters.LANGUAGE ? counters.validate : validate;
+  try { const tree = jsonTree(source); return { data: check(JSON.parse(source)), tree }; }
   catch { throw new Error(INVALID_DATA); }
 }
 
@@ -102,6 +108,48 @@ function updateBody(source, next) {
   return replacements(source, edits);
 }
 
+function removeField(edits, tree, key) {
+  const field = tree.fields.get(key);
+  if (!field) return;
+  const fields = Array.from(tree.fields.values());
+  const index = fields.indexOf(field), next = fields[index + 1], previous = fields[index - 1];
+  const start = next || !previous ? field.keyStart : previous.end;
+  edits.push({ start, end: next ? next.keyStart : field.end, text: '' });
+}
+
+function counterEdits(source, tree, old, next) {
+  const edits = fieldEdits(source, tree, old, next, ['name', 'value']);
+  removeField(edits, tree, 'id');
+  return edits;
+}
+
+function updateCounters(source, next) {
+  const { data, tree } = parse(source, counters.LANGUAGE);
+  counters.validate(next);
+  const edits = [];
+  removeField(edits, tree, 'nextId');
+  const array = tree.fields.get('counters');
+  if (data.counters.length === next.counters.length &&
+      data.counters.every((item, index) => item.name === (next.counters[index][SOURCE_NAME] ?? next.counters[index].name))) {
+    data.counters.forEach((item, index) => {
+      edits.push(...counterEdits(source, array.items[index], item, next.counters[index]));
+    });
+  } else {
+    const old = new Map(data.counters.map((item, index) => [item.name, { item, node: array.items[index] }]));
+    const items = next.counters.map(item => {
+      const previous = old.get(item[SOURCE_NAME] ?? item.name);
+      if (!previous) return JSON.stringify(item);
+      const { node } = previous;
+      const raw = source.slice(node.start, node.end);
+      return replacements(raw, counterEdits(raw, jsonTree(raw), previous.item, item));
+    });
+    const newline = source.includes('\r\n') ? '\r\n' : '\n';
+    edits.push({ start: array.start, end: array.end,
+      text: '[' + newline + '    ' + items.join(',' + newline + '    ') + newline + '  ]' });
+  }
+  return replacements(source, edits);
+}
+
 function linesOf(text) {
   const lines = [];
   let offset = 0;
@@ -125,12 +173,12 @@ function blocks(text) {
       while (end < to && !closing.test(lines[end].text)) end++;
       if (end === to) break;
       const language = open[2].trim();
-      if (language === 'legend-track') {
+      if (language === LEVELS || language === counters.LANGUAGE) {
         const bodyStart = lines[i].end + 1;
         const bodyEnd = lines[end].start;
         const source = text.slice(bodyStart, bodyEnd);
         result.push({ start: lines[i].start, end: lines[end].end, startLine: i, endLine: end,
-          bodyStart, bodyEnd, source, ancestors: ancestors.slice(), column });
+          bodyStart, bodyEnd, source, language, ancestors: ancestors.slice(), column });
       } else if (language === 'easy-columns') {
         scan(i + 1, end, ancestors.concat({ startLine: i, endLine: end, start: lines[i].start }));
       }
@@ -160,7 +208,7 @@ function mappedRange(before, after, block) {
 }
 
 function locate(text, binding) {
-  const candidates = blocks(text);
+  const candidates = blocks(text).filter(block => !binding.language || block.language === binding.language);
   if (binding.range !== null && binding.range !== undefined) {
     const exact = candidates.filter(block => block.start === binding.range);
     if (exact.length === 1) return exact[0];
@@ -174,14 +222,19 @@ function locate(text, binding) {
 }
 
 function edit(text, binding, transform) {
-  const block = locate(text, binding), { data } = parse(block.source);
-  const next = transform(data), source = updateBody(block.source, next);
+  const block = locate(text, binding), { data } = parse(block.source, block.language);
+  const next = transform(data);
+  if (next === null && block.language === counters.LANGUAGE) {
+    const to = text[block.end] === '\n' ? block.end + 1 : block.end;
+    return { block, data: null, text: '', from: block.start, to, changed: true };
+  }
+  const source = block.language === counters.LANGUAGE ? updateCounters(block.source, next) : updateBody(block.source, next);
   return { block, data: next, text: source, from: block.bodyStart, to: block.bodyEnd,
     changed: source !== block.source };
 }
 
-function creation(data, newline = '\n') {
-  return '```legend-track' + newline + JSON.stringify(data, null, 2).replace(/\n/g, newline) + newline + '```';
+function creation(data, newline = '\n', language = LEVELS) {
+  return '```' + language + newline + JSON.stringify(data, null, 2).replace(/\n/g, newline) + newline + '```';
 }
 
 module.exports = { jsonTree, parse, updateBody, linesOf, blocks, normalized, mappedRange, locate, edit, creation };
