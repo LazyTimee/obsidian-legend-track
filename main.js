@@ -564,8 +564,6 @@ class LevelsModal extends Modal {
       this.draft.currentLevel = this.selectedLevel.name;
       this.updateStandardValues();
       this.renderRows();
-      const input = this.body.lastElementChild?.querySelector('input');
-      input?.focus(); input?.select();
     }, 'legend-track-add');
     const actions = element(this.contentEl, 'div', 'legend-track-actions');
     this.standardButton = button(actions, 'Стандартно', 'Стандартные значения', () => {
@@ -929,6 +927,7 @@ class LegendTrack extends Plugin {
       block = candidates.find(candidate => candidate.start === range);
       if (!block) throw new Error('Трекер изменён или удалён. Обновите отображение заметки');
     } else {
+      const source = documentModel.normalized(record.source);
       const info = record.context.getSectionInfo(record.el);
       if (info && documentModel.normalized(info.text) === documentModel.normalized(text)) {
         const matching = candidates.filter(candidate => info.lineStart >= candidate.startLine && info.lineStart <= candidate.endLine);
@@ -937,13 +936,22 @@ class LegendTrack extends Plugin {
       if (!block) {
         const roots = Array.from(view.containerEl.querySelectorAll('[data-legend-track]'));
         const records = new Map(Array.from(this.records, item => [item.root, item]));
-        if (roots.length === candidates.length && roots.indexOf(record.root) >= 0 &&
+        const index = roots.indexOf(record.root);
+        if (index >= 0 && roots.length === candidates.length &&
             roots.every((root, index) => {
               const item = records.get(root);
               return item && documentModel.normalized(item.source) === documentModel.normalized(candidates[index].source);
-            })) block = candidates[roots.indexOf(record.root)];
+            })) block = candidates[index];
+        if (index >= 0 && roots.length < candidates.length) {
+          const matching = candidates.filter(candidate => documentModel.normalized(candidate.source) === source);
+          const otherMatch = roots.some(root => {
+            const item = records.get(root);
+            return item && item !== record && documentModel.normalized(item.source) === source;
+          });
+          if (matching.length === 1 && !otherMatch) block = matching[0];
+        }
       }
-      if (block && documentModel.normalized(record.source) !== documentModel.normalized(block.source)) block = null;
+      if (block && source !== documentModel.normalized(block.source)) block = null;
     }
     if (!block) throw new Error('Не удалось однозначно найти трекер. Обновите отображение заметки');
     record.view = view; record.range = block.start; record.document = text; record.source = block.source;

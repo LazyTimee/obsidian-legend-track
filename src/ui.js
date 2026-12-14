@@ -168,8 +168,6 @@ class LevelsModal extends Modal {
       this.draft.currentLevel = this.selectedLevel.name;
       this.updateStandardValues();
       this.renderRows();
-      const input = this.body.lastElementChild?.querySelector('input');
-      input?.focus(); input?.select();
     }, 'legend-track-add');
     const actions = element(this.contentEl, 'div', 'legend-track-actions');
     this.standardButton = button(actions, 'Стандартно', 'Стандартные значения', () => {
