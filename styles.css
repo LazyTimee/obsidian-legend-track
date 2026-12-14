@@ -96,6 +96,8 @@
   background: transparent;
   box-shadow: none;
 }
+.is-tablet .legend-track-widget .legend-track-icon,
+.is-tablet .legend-track-modal .legend-track-icon { padding: 4px; }
 .legend-track-widget .legend-track-icon:hover,
 .legend-track-modal .legend-track-icon:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .legend-track-widget .legend-track-icon:focus-visible,
@@ -104,6 +106,7 @@
 .legend-track-modal .legend-track-icon svg {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
