@@ -576,6 +576,47 @@ class LevelsModal extends Modal {
     const right = element(actions, 'div', 'legend-track-cancel-slot');
     this.cancelButton = button(right, 'Отмена', 'Отмена', () => this.close());
     this.updateLanguage();
+    this.watchMobileKeyboard(scroll);
+  }
+
+  watchMobileKeyboard(scroll) {
+    const doc = scroll.ownerDocument;
+    const win = doc.defaultView;
+    if (!doc.body?.classList.contains('is-mobile') || !win) return;
+
+    const viewport = win.visualViewport;
+    const content = this.contentEl;
+    let restingWidth = win.innerWidth;
+    let restingHeight = win.innerHeight;
+    let keyboardOpen = false;
+    const update = () => {
+      const height = win.innerHeight;
+      const reportedHeight = parseFloat(win.getComputedStyle(content).getPropertyValue('--keyboard-height')) || 0;
+      const editing = scroll.contains(doc.activeElement);
+      if (restingWidth !== win.innerWidth || (!editing && !keyboardOpen && !reportedHeight)) {
+        restingWidth = win.innerWidth;
+        restingHeight = height;
+      }
+      // Some mobile WebViews resize the layout viewport, others only resize the visual viewport.
+      const layoutLoss = Math.max(0, restingHeight - height);
+      const visualLoss = Math.max(0, height - (viewport?.height ?? height));
+      keyboardOpen = reportedHeight > 0 || ((editing || keyboardOpen) && layoutLoss + visualLoss > 64);
+      const overlap = keyboardOpen ? Math.max(visualLoss, reportedHeight - layoutLoss) : 0;
+      content.classList.toggle('legend-track-keyboard-open', keyboardOpen);
+      content.style.setProperty('--legend-track-keyboard-overlap', `${overlap}px`);
+    };
+    const observer = new win.MutationObserver(update);
+    for (const root of [doc.documentElement, doc.body]) observer.observe(root, { attributeFilter: ['style'] });
+    win.addEventListener('resize', update);
+    viewport?.addEventListener('resize', update);
+    this.stopWatchingKeyboard = () => {
+      observer.disconnect();
+      win.removeEventListener('resize', update);
+      viewport?.removeEventListener('resize', update);
+      content.classList.remove('legend-track-keyboard-open');
+      content.style.removeProperty('--legend-track-keyboard-overlap');
+    };
+    update();
   }
 
   updateLanguage() { translateLabels(this.contentEl, this.t); }
@@ -763,7 +804,12 @@ class LevelsModal extends Modal {
     } finally { this.saving = false; }
   }
 
-  onClose() { this.cleanupDrag?.(); this.contentEl.replaceChildren(); }
+  onClose() {
+    this.cleanupDrag?.();
+    this.stopWatchingKeyboard?.();
+    this.stopWatchingKeyboard = null;
+    this.contentEl.replaceChildren();
+  }
 }
 
 module.exports = { drawTracker, LevelsModal };

@@ -212,12 +212,13 @@
 }
 .is-mobile .legend-track-modal-container {
   position: fixed;
+  top: max(28px, var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
   bottom: 0;
   padding: 0;
 }
 .is-mobile .modal.legend-track-modal {
   --modal-background: var(--background-primary);
-  --legend-track-settings-close-inset: 12px;
+  --legend-track-settings-close-inset: 16px;
   --legend-track-settings-control-size: 44px;
   --legend-track-settings-sessions-width: 144px;
   --legend-track-settings-input-height: 44px;
@@ -229,18 +230,18 @@
   max-height: 100%;
   min-height: 0;
   margin: 0;
-  padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) 0 0;
+  padding: var(--legend-track-settings-close-inset) 0 0;
   border: 0;
   border-radius: 0;
   overflow: hidden;
 }
 .is-mobile .legend-track-modal .modal-header {
-  flex: 0 0 calc(48px + var(--legend-track-settings-close-inset));
+  flex: 0 0 48px;
   padding: 0;
   margin: 0;
 }
 .is-mobile .legend-track-modal .modal-close-button {
-  top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--legend-track-settings-close-inset));
+  top: var(--legend-track-settings-close-inset);
   inset-inline-end: max(8px, var(--safe-area-inset-right, env(safe-area-inset-right, 0px)));
   width: 44px;
   height: 44px;
@@ -256,7 +257,7 @@
 }
 .is-mobile .legend-track-modal .legend-track-settings-scroll {
   flex: 1 1 auto;
-  max-height: calc(100% - var(--keyboard-height, 0px));
+  max-height: calc(100% - var(--legend-track-keyboard-overlap, 0px));
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -276,6 +277,7 @@
   border-top: 1px solid var(--background-modifier-border);
   background: var(--modal-background, var(--background-primary));
 }
+.is-mobile .legend-track-modal .legend-track-keyboard-open .legend-track-actions { display: none; }
 .is-mobile .legend-track-modal .legend-track-actions .legend-track-standard-toggle {
   grid-column: 1 / -1;
   justify-self: start;
