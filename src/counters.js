@@ -4,6 +4,8 @@ const { INVALID_DATA, SOURCE_NAME } = require('./model');
 const LANGUAGE = 'legend-track-counters';
 const STALE = 'Счётчик изменился. Проверьте введённое значение';
 const INVALID_VALUE = 'Введите целое число';
+const INVALID_MAX = 'Введите целое число от 0';
+const ABOVE_MAX = 'Значение превышает максимум';
 const integer = /^(?:0|-?[1-9]\d*)$/;
 
 function nameFor(name, counters, except) {
@@ -22,6 +24,9 @@ function validate(data) {
         names.has(counter.name) || typeof counter.value !== 'string' || !integer.test(counter.value)) {
       throw new Error(INVALID_DATA);
     }
+    if (counter.max !== undefined && (typeof counter.max !== 'string' || !/^\d+$/.test(counter.max))) {
+      throw new Error(INVALID_DATA);
+    }
     names.add(counter.name);
   }
   return data;
@@ -34,15 +39,33 @@ function add(data, defaultName) {
 
 function create(defaultName) { return add({ counters: [] }, defaultName); }
 
-function stepValue(counter, delta) {
-  return delta ? { ...counter, value: String(BigInt(counter.value) + delta) } : counter;
+function maximum(counter) {
+  const max = BigInt(counter.max ?? 0);
+  return max > 0n ? max : null;
 }
 
-function stepValues(data, deltas, requireAll = true) {
+function atLimit(counter) {
+  const max = maximum(counter);
+  return max !== null && BigInt(counter.value) >= max;
+}
+
+function stepValue(counter, delta, fromSettings = false) {
+  if (!delta) return counter;
+  const next = BigInt(counter.value) + delta;
+  if (!fromSettings && delta > 0n) {
+    const max = maximum(counter);
+    if (max !== null && next > max) {
+      return BigInt(counter.value) >= max ? counter : { ...counter, value: String(max) };
+    }
+  }
+  return { ...counter, value: String(next) };
+}
+
+function stepValues(data, { deltas, fromSettings }, requireAll = true) {
   if (requireAll && [...deltas.keys()].some(name => !data.counters.some(counter => counter.name === name))) {
     throw new Error(STALE);
   }
-  const rows = data.counters.map(counter => stepValue(counter, deltas.get(counter.name)));
+  const rows = data.counters.map(counter => stepValue(counter, deltas.get(counter.name), fromSettings));
   return { ...data, counters: rows };
 }
 
@@ -66,14 +89,33 @@ function apply(data, action, defaultName) {
       break;
     }
     case 'step':
-      counters[index] = stepValue(counter, BigInt(action.delta));
+      counters[index] = stepValue(counter, BigInt(action.delta), action.fromSettings);
       break;
+    case 'maxStep': {
+      const next = BigInt(counter.max ?? 0) + BigInt(action.delta);
+      if (next >= 0n) counters[index] = { ...counter, max: String(next) };
+      break;
+    }
+    case 'max': {
+      const input = action.input.trim();
+      if ((counter.max ?? '0') !== action.baseline) throw new Error(STALE);
+      if (input && !/^\d+$/.test(input)) throw new Error(INVALID_MAX);
+      const updated = { ...counter };
+      if (input) updated.max = String(BigInt(input));
+      else delete updated.max;
+      counters[index] = updated;
+      break;
+    }
     case 'name':
     case 'value': {
       const key = action.type, input = action.input.trim();
       if (counter[key] !== action.baseline) throw new Error(STALE);
       if (key === 'value' && !/^[+-]?\d+$/.test(input)) throw new Error(INVALID_VALUE);
       const value = key === 'name' ? nameFor(input || defaultName, counters, counter.name) : String(BigInt(input));
+      const max = maximum(counter);
+      if (key === 'value' && !action.fromSettings && max !== null && BigInt(value) > max && BigInt(value) > BigInt(counter.value)) {
+        throw new Error(ABOVE_MAX);
+      }
       counters[index] = { ...counter, [key]: value };
       if (key === 'name' && value !== counter.name) counters[index][SOURCE_NAME] = counter.name;
       break;
@@ -84,4 +126,4 @@ function apply(data, action, defaultName) {
   return { ...data, counters };
 }
 
-module.exports = { LANGUAGE, INVALID_VALUE, validate, create, apply, stepValue, stepValues };
+module.exports = { LANGUAGE, INVALID_VALUE, INVALID_MAX, ABOVE_MAX, maximum, atLimit, validate, create, apply, stepValue, stepValues };

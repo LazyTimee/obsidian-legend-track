@@ -51,6 +51,8 @@ Changes in the level settings window apply when you click **Save**. **Cancel** o
 
 Run **Legend Track: Add counter** (in Russian, **Legend Track: Добавить счётчик**) to insert a block with one counter at zero. Use **− / +** to step by one, including below zero. Click a name or number to edit it. Open **⚙** to add, reorder, edit, or delete counters. Fields apply on Enter or when you leave them. Deleting the last counter removes its block.
 
+Set a **Maximum** for each counter in settings. Leave it blank or enter zero for no limit. With a positive maximum, the widget shows the current value and limit, for example **3 / 5**. The plus button disappears in the widget at the limit. In settings, use **+** or enter a value manually to exceed the maximum. Lowering the maximum below the current value preserves the value and lets you decrease it.
+
 ## Settings
 
 Open **Settings → Legend Track** and choose **Русский** or **English** using the buttons under **Interface language** (initially **Язык интерфейса**). The selection applies immediately and is saved for this vault. Your custom level names remain as you entered them.

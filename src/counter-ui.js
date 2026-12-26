@@ -1,18 +1,21 @@
 'use strict';
 
-const { Modal } = require('obsidian');
-const { LevelsModal, element, iconButton, translateLabels } = require('./ui');
-const { INVALID_VALUE } = require('./counters');
+const { Modal, Platform } = require('obsidian');
+const { LevelsModal, element, iconButton, translateLabels, startRowDrag } = require('./ui');
+const { INVALID_VALUE, INVALID_MAX, ABOVE_MAX, maximum, atLimit } = require('./counters');
 const { SOURCE_NAME } = require('./model');
 
 function field(parent, counterName, key, act, t, inline = false) {
-  const label = key === 'name' ? 'Название счётчика' : 'Значение счётчика';
+  const label = { name: 'Название счётчика', value: 'Значение счётчика', max: 'Максимум' }[key];
   const group = inline ? element(parent, 'div', `legend-track-counter-field legend-track-counter-${key}`) : parent;
   const display = inline ? element(group, 'button', 'legend-track-button legend-track-counter-display') : null;
+  const number = display && key === 'value' ? element(display, 'span') : display;
+  const target = display && key === 'value' ? element(display, 'span', 'legend-track-target') : null;
   const inputLabel = element(group, 'label', 'legend-track-counter-input-label');
   const caption = element(inputLabel, 'span', 'legend-track-sr-only');
   const input = element(inputLabel, 'input');
   input.type = 'text';
+  if (key === 'max') input.inputMode = 'numeric';
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.hidden = inline;
@@ -20,7 +23,7 @@ function field(parent, counterName, key, act, t, inline = false) {
 
   function showValue() {
     if (!inline) return;
-    display.textContent = value;
+    number.textContent = value;
     display.hidden = false;
     input.hidden = true;
   }
@@ -36,13 +39,13 @@ function field(parent, counterName, key, act, t, inline = false) {
       return;
     }
     pending = true;
-    const result = await act({ type: key, counterName, input: input.value, baseline });
+    const result = await act({ type: key, counterName, input: input.value, baseline, fromSettings: !inline });
     pending = false;
     if (!editing) {
-      retained = !!result?.error && result.error !== INVALID_VALUE;
+      retained = !!result?.error && ![INVALID_VALUE, INVALID_MAX, ABOVE_MAX].includes(result.error);
       if (retained) return;
       const current = result?.counters?.find(counter => (counter[SOURCE_NAME] ?? counter.name) === counterName);
-      if (current) value = current[key];
+      if (current) value = current[key] ?? '0';
       input.value = value;
       showValue();
       if (restoreFocus && display?.isConnected) display.focus();
@@ -59,7 +62,7 @@ function field(parent, counterName, key, act, t, inline = false) {
       input.focus();
       input.select();
     });
-    input.addEventListener('input', () => { display.textContent = input.value; });
+    input.addEventListener('input', () => { number.textContent = input.value; });
   }
   input.addEventListener('focus', () => { baseline = value; editing = true; });
   input.addEventListener('blur', () => finish());
@@ -73,23 +76,35 @@ function field(parent, counterName, key, act, t, inline = false) {
 
   return {
     update(counter) {
-      value = counter[key];
+      value = counter[key] ?? '0';
+      if (target) {
+        const max = maximum(counter);
+        target.textContent = max === null ? '' : ' / ' + max;
+      }
       caption.textContent = `${t(label)}: ${counter.name}`;
       if (!editing && !pending && !retained && input.value !== value) input.value = value;
-      if (display && !display.hidden && display.textContent !== value) display.textContent = value;
+      if (display && !display.hidden && number.textContent !== value) number.textContent = value;
     },
     finish
   };
 }
 
-function steps(parent, counterName, act, makeValue) {
-  iconButton(parent, 'minus', 'Уменьшить значение', () => act({ type: 'step', counterName, delta: -1 }));
-  const value = makeValue();
-  iconButton(parent, 'plus', 'Увеличить значение', () => act({ type: 'step', counterName, delta: 1 }));
-  return value;
+function steps(parent, counterName, act, t, key, inline = false) {
+  const isMax = key === 'max';
+  const step = delta => act({ type: isMax ? 'maxStep' : 'step', counterName, delta, fromSettings: !inline });
+  iconButton(parent, 'minus', isMax ? 'Уменьшить максимум' : 'Уменьшить значение', () => step(-1));
+  const value = field(parent, counterName, key, act, t, inline);
+  const plus = iconButton(parent, 'plus', isMax ? 'Увеличить максимум' : 'Увеличить значение', () => step(1));
+  return {
+    update(counter) {
+      value.update(counter);
+      if (inline) plus.hidden = atLimit(counter);
+    },
+    finish: value.finish
+  };
 }
 
-function syncRows(parent, rows, counters, makeRow) {
+function syncRows(parent, rows, counters, makeRow, keepOrder = false) {
   const names = new Set(counters.map(counter => counter.name));
   for (const [counterName, row] of rows) {
     if (names.has(counterName)) continue;
@@ -104,9 +119,10 @@ function syncRows(parent, rows, counters, makeRow) {
       rows.set(counter.name, row);
     }
     const current = parent.children[index];
-    if (current !== row.el) parent.insertBefore(row.el, current || null);
+    if (!keepOrder && current !== row.el) parent.insertBefore(row.el, current || null);
     row.name.update(counter);
     row.value.update(counter);
+    row.max?.update(counter);
   });
 }
 
@@ -130,7 +146,7 @@ function counterWidget(root, act, settings, t) {
     const el = element(grid, 'div', 'legend-track-counter');
     const name = field(el, counterName, 'name', act, t, true);
     const controls = element(el, 'div', 'legend-track-controls');
-    const value = steps(controls, counterName, act, () => field(controls, counterName, 'value', act, t, true));
+    const value = steps(controls, counterName, act, t, 'value', true);
     observer?.observe(el);
     return { el, name, value, dispose: () => observer?.unobserve(el) };
   }
@@ -157,14 +173,21 @@ class CountersModal extends Modal {
   onOpen() {
     this.containerEl.classList.add('legend-track-modal-container');
     this.modalEl.classList.add('legend-track-modal', 'legend-track-counter-modal');
+    if (Platform.isPhone) this.modalEl.classList.add('legend-track-counter-phone');
     this.contentEl.classList.add('legend-track-modal-content');
     const scroll = element(this.contentEl, 'div', 'legend-track-settings-scroll');
     const table = element(scroll, 'table', 'legend-track-levels legend-track-counter-settings');
+    const headings = element(element(table, 'thead'), 'tr');
+    element(headings, 'th');
+    element(headings, 'th');
+    this.valueHeading = element(headings, 'th');
+    this.maxHeading = element(headings, 'th');
+    element(headings, 'th');
     this.body = element(table, 'tbody');
     const footer = element(element(table, 'tfoot'), 'tr', 'legend-track-add-row');
     element(footer, 'td');
     const addCell = element(footer, 'td');
-    addCell.setAttribute('colspan', '2');
+    addCell.setAttribute('colspan', '3');
     element(footer, 'td');
     iconButton(addCell, 'plus', 'Добавить счётчик', () => this.act({ type: 'add' }), 'legend-track-add');
     this.update(this.data);
@@ -172,9 +195,19 @@ class CountersModal extends Modal {
   }
 
   update(data) {
+    if (this.cleanupDrag && (data.counters.length !== this.data.counters.length ||
+        data.counters.some((counter, index) => counter.name !== this.data.counters[index].name))) {
+      this.cleanupDrag();
+    }
     this.data = data;
     if (!this.body) return;
-    syncRows(this.body, this.rows, data.counters, counterName => this.makeRow(counterName));
+    this.valueHeading.textContent = this.t('Значение');
+    this.maxHeading.textContent = this.t('Максимум');
+    for (const row of this.rows.values()) {
+      row.valueHeading.textContent = this.valueHeading.textContent;
+      row.maxHeading.textContent = this.maxHeading.textContent;
+    }
+    syncRows(this.body, this.rows, data.counters, counterName => this.makeRow(counterName), !!this.cleanupDrag);
     translateLabels(this.contentEl, this.t);
   }
 
@@ -196,47 +229,27 @@ class CountersModal extends Modal {
       if (target) this.act({ type: 'move', counterName, target: target.name });
     });
     const name = field(element(el, 'td'), counterName, 'name', this.act, this.t);
-    const controls = element(element(el, 'td'), 'div', 'legend-track-threshold-controls');
-    const value = steps(controls, counterName, this.act, () => field(controls, counterName, 'value', this.act, this.t));
+    const valueCell = element(el, 'td');
+    const valueHeading = element(valueCell, 'div', 'legend-track-value-heading', this.t('Значение'));
+    const controls = element(valueCell, 'div', 'legend-track-threshold-controls');
+    const value = steps(controls, counterName, this.act, this.t, 'value');
+    const maxCell = element(el, 'td');
+    const maxHeading = element(maxCell, 'div', 'legend-track-max-heading', this.t('Максимум'));
+    const maxControls = element(maxCell, 'div', 'legend-track-threshold-controls');
+    const max = steps(maxControls, counterName, this.act, this.t, 'max');
     iconButton(element(el, 'td'), 'trash', 'Удалить счётчик', () => this.act({ type: 'remove', counterName }), 'legend-track-delete');
-    return { el, name, value };
+    return { el, name, value, max, valueHeading, maxHeading };
   }
 
   startDrag(event, row, handle) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    this.cleanupDrag?.();
-    const doc = row.ownerDocument, pointerId = event.pointerId;
-    let target;
-    row.classList.add('legend-track-dragging');
-    handle.setPointerCapture?.(pointerId);
-    const move = next => {
-      if (next.pointerId !== pointerId) return;
-      next.preventDefault();
-      target?.classList.remove('legend-track-counter-drop');
-      const candidate = doc.elementFromPoint(next.clientX, next.clientY)?.closest('.legend-track-counter-setting');
-      target = candidate && candidate !== row && candidate.parentElement === this.body ? candidate : null;
-      target?.classList.add('legend-track-counter-drop');
-    };
-    const finish = next => {
-      if (next.pointerId !== pointerId) return;
-      this.cleanupDrag();
-      if (next.type === 'pointerup' && target) {
-        this.act({ type: 'move', counterName: row.dataset.counterName, target: target.dataset.counterName });
-      }
-    };
-    doc.addEventListener('pointermove', move, { passive: false });
-    doc.addEventListener('pointerup', finish);
-    doc.addEventListener('pointercancel', finish);
-    this.cleanupDrag = () => {
-      doc.removeEventListener('pointermove', move);
-      doc.removeEventListener('pointerup', finish);
-      doc.removeEventListener('pointercancel', finish);
-      row.classList.remove('legend-track-dragging');
-      target?.classList.remove('legend-track-counter-drop');
-      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
-      this.cleanupDrag = null;
-    };
+    startRowDrag(this, event, row, handle, '.legend-track-counter-setting', null,
+      async (cancelled, original, from, to) => {
+        if (from === to) return;
+        if (cancelled) return this.update(this.data);
+        const result = await this.act({ type: 'move', counterName: row.dataset.counterName,
+          target: original[to].dataset.counterName });
+        if (result?.error) this.update(this.data);
+      });
   }
 
   onClose() {
@@ -245,6 +258,7 @@ class CountersModal extends Modal {
     for (const row of this.rows.values()) {
       row.name.finish();
       row.value.finish();
+      row.max.finish();
     }
     this.body = null;
     this.rows.clear();

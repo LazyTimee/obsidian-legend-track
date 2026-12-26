@@ -97,6 +97,45 @@ function drawTracker(root, data, act, settings, t = text => text) {
   translateLabels(root, t);
 }
 
+function startRowDrag(modal, event, row, handle, selector, onMove, onFinish) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  modal.cleanupDrag?.();
+  const doc = row.ownerDocument, pointerId = event.pointerId;
+  const original = Array.from(modal.body.children);
+  const from = original.indexOf(row);
+  let position = from;
+  row.classList.add('legend-track-dragging');
+  handle.setPointerCapture?.(pointerId);
+  const move = next => {
+    if (next.pointerId !== pointerId) return;
+    next.preventDefault();
+    const target = doc.elementFromPoint(next.clientX, next.clientY)?.closest(selector);
+    if (!target || target === row || target.parentElement !== modal.body) return;
+    const to = Array.from(modal.body.children).indexOf(target);
+    onMove?.(position, to);
+    modal.body.insertBefore(row, to > position ? target.nextSibling : target);
+    position = to;
+  };
+  const finish = next => {
+    if (next.pointerId !== pointerId) return;
+    modal.cleanupDrag();
+    onFinish(next.type === 'pointercancel', original, from, position);
+  };
+  doc.addEventListener('pointermove', move, { passive: false });
+  doc.addEventListener('pointerup', finish);
+  doc.addEventListener('pointercancel', finish);
+  modal.cleanupDrag = () => {
+    doc.removeEventListener('pointermove', move);
+    doc.removeEventListener('pointerup', finish);
+    doc.removeEventListener('pointercancel', finish);
+    row.classList.remove('legend-track-dragging');
+    if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+    modal.cleanupDrag = null;
+  };
+}
+
 class LevelsModal extends Modal {
   constructor(app, data, save, t = text => text) {
     super(app);
@@ -344,40 +383,14 @@ class LevelsModal extends Modal {
   }
 
   startDrag(event, row, handle) {
-    if (event.button !== 0 || this.saving) return;
-    event.preventDefault(); event.stopPropagation();
-    this.cleanupDrag?.();
-    const doc = row.ownerDocument, pointerId = event.pointerId;
+    if (this.saving) return;
     const original = this.draft.levels.slice();
-    row.classList.add('legend-track-dragging');
-    handle.setPointerCapture?.(pointerId);
-    const move = next => {
-      if (next.pointerId !== pointerId) return;
-      next.preventDefault();
-      const target = doc.elementFromPoint(next.clientX, next.clientY)?.closest('.legend-track-level-row');
-      if (!target || target === row || target.parentElement !== this.body) return;
-      const from = this.draft.levels.indexOf(this.rowLevels.get(row));
-      const to = this.draft.levels.indexOf(this.rowLevels.get(target));
-      this.draft.levels.splice(to, 0, this.draft.levels.splice(from, 1)[0]);
-      this.body.insertBefore(row, to > from ? target.nextSibling : target);
-    };
-    const finish = next => {
-      if (next.pointerId !== pointerId) return;
-      this.cleanupDrag();
-      if (next.type === 'pointercancel') { this.draft.levels = original; this.renderRows(); }
-      else if (this.draft.levels.some((level, index) => level !== original[index])) this.updateStandardValues();
-    };
-    doc.addEventListener('pointermove', move, { passive: false });
-    doc.addEventListener('pointerup', finish);
-    doc.addEventListener('pointercancel', finish);
-    this.cleanupDrag = () => {
-      doc.removeEventListener('pointermove', move);
-      doc.removeEventListener('pointerup', finish);
-      doc.removeEventListener('pointercancel', finish);
-      row.classList.remove('legend-track-dragging');
-      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
-      this.cleanupDrag = null;
-    };
+    startRowDrag(this, event, row, handle, '.legend-track-level-row',
+      (from, to) => this.draft.levels.splice(to, 0, this.draft.levels.splice(from, 1)[0]),
+      (cancelled, rows, from, to) => {
+        if (cancelled) { this.draft.levels = original; this.renderRows(); }
+        else if (from !== to) this.updateStandardValues();
+      });
   }
 
   async commit() {
@@ -416,4 +429,4 @@ class LevelsModal extends Modal {
   }
 }
 
-module.exports = { drawTracker, LevelsModal, element, iconButton, translateLabels };
+module.exports = { drawTracker, LevelsModal, element, iconButton, translateLabels, startRowDrag };

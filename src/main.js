@@ -268,34 +268,40 @@ class LegendTrack extends Plugin {
 
   displayedCounters(record) {
     let data = record.data;
-    for (const deltas of record.counterPreviews || []) data = counters.stepValues(data, deltas, false);
+    for (const burst of record.counterPreviews || []) data = counters.stepValues(data, burst, false);
     return data;
   }
 
   stepCounter(record, action) {
+    const { counterName, delta, fromSettings = false } = action;
     let burst = this.counterBursts.get(record);
+    if (burst && burst.fromSettings !== fromSettings) {
+      this.flushCounterSteps(record);
+      burst = null;
+    }
     if (!burst) {
       this.bind(record);
-      burst = { deltas: new Map(), timer: null };
+      burst = { deltas: new Map(), timer: null, fromSettings };
       record.counterPreviews ??= new Set();
-      record.counterPreviews.add(burst.deltas);
+      record.counterPreviews.add(burst);
       this.counterBursts.set(record, burst);
     }
-    const { counterName, delta } = action;
-    const net = (burst.deltas.get(counterName) ?? 0n) + BigInt(delta);
+    const persisted = record.data.counters.find(item => item.name === counterName);
+    if (!persisted) return;
+    let previous = persisted;
+    for (const preview of record.counterPreviews) {
+      if (preview !== burst) previous = counters.stepValue(previous, preview.deltas.get(counterName), preview.fromSettings);
+    }
+    const current = counters.stepValue(previous, burst.deltas.get(counterName), fromSettings);
+    const counter = counters.stepValue(current, BigInt(delta), fromSettings);
+    const net = BigInt(counter.value) - BigInt(previous.value);
     if (net) burst.deltas.set(counterName, net);
     else burst.deltas.delete(counterName);
     clearTimeout(burst.timer);
     burst.timer = setTimeout(() => this.flushCounterSteps(record), COUNTER_SETTLE_MS);
-    const persisted = record.data.counters.find(item => item.name === counterName);
-    let predictedDelta = 0n;
-    for (const deltas of record.counterPreviews) predictedDelta += deltas.get(counterName) ?? 0n;
-    const counter = persisted && counters.stepValue(persisted, predictedDelta);
-    if (counter) {
-      record.counterWidget.updateValue(counter);
-      for (const modal of this.modals) {
-        if (modal.record === record) modal.updateValue(counter);
-      }
+    record.counterWidget.updateValue(counter);
+    for (const modal of this.modals) {
+      if (modal.record === record) modal.updateValue(counter);
     }
   }
 
@@ -304,12 +310,12 @@ class LegendTrack extends Plugin {
     if (!burst) return;
     clearTimeout(burst.timer);
     this.counterBursts.delete(record);
-    const clearPreview = () => record.counterPreviews.delete(burst.deltas);
+    const clearPreview = () => record.counterPreviews.delete(burst);
     if (!burst.deltas.size) {
       clearPreview();
       return;
     }
-    return this.enqueue(record, data => counters.stepValues(data, burst.deltas), clearPreview).catch(error => {
+    return this.enqueue(record, data => counters.stepValues(data, burst), clearPreview).catch(error => {
       clearPreview();
       new Notice(this.t(error.message));
       if (record.root.isConnected && !record.deleted && !this.stopping) this.draw(record);

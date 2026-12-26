@@ -108,18 +108,30 @@ function updateBody(source, next) {
   return replacements(source, edits);
 }
 
-function removeField(edits, tree, key) {
-  const field = tree.fields.get(key);
-  if (!field) return;
-  const fields = Array.from(tree.fields.values());
-  const index = fields.indexOf(field), next = fields[index + 1], previous = fields[index - 1];
-  const start = next || !previous ? field.keyStart : previous.end;
-  edits.push({ start, end: next ? next.keyStart : field.end, text: '' });
+function removeFields(edits, tree, keys) {
+  const fields = Array.from(tree.fields.entries());
+  for (let index = 0; index < fields.length; index++) {
+    if (!keys.includes(fields[index][0])) continue;
+    const first = fields[index][1];
+    const previous = fields[index - 1]?.[1];
+    while (keys.includes(fields[index + 1]?.[0])) index++;
+    const next = fields[index + 1]?.[1];
+    edits.push({
+      start: next || !previous ? first.keyStart : previous.end,
+      end: next ? next.keyStart : fields[index][1].end,
+      text: ''
+    });
+  }
 }
 
 function counterEdits(source, tree, old, next) {
   const edits = fieldEdits(source, tree, old, next, ['name', 'value']);
-  removeField(edits, tree, 'id');
+  if (next.max === undefined) removeFields(edits, tree, ['id', 'max']);
+  else if (old.max === undefined) {
+    const value = tree.fields.get('value');
+    edits.push({ start: value.end, end: value.end, text: ', "max": ' + JSON.stringify(next.max) });
+  } else edits.push(...fieldEdits(source, tree, old, next, ['max']));
+  if (next.max !== undefined) removeFields(edits, tree, ['id']);
   return edits;
 }
 
@@ -127,7 +139,7 @@ function updateCounters(source, next) {
   const { data, tree } = parse(source, counters.LANGUAGE);
   counters.validate(next);
   const edits = [];
-  removeField(edits, tree, 'nextId');
+  removeFields(edits, tree, ['nextId']);
   const array = tree.fields.get('counters');
   if (data.counters.length === next.counters.length &&
       data.counters.every((item, index) => item.name === (next.counters[index][SOURCE_NAME] ?? next.counters[index].name))) {
